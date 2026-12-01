@@ -275,5 +275,5 @@ The full API documentation is on [HexDocs](https://hexdocs.pm/unicode_string).
 
 ## License
 
-Unicode String is released under the Apache License 2.0. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.2/LICENSE.md).
+Unicode String is released under the Apache License 2.0. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.3/LICENSE.md).
 

@@ -867,12 +867,17 @@ defmodule Unicode.String do
   # The names to look up for a caller's locale, most specific first.
   #
   # With Localize available the locale is validated once, here, and the
-  # candidates are read from the resulting `Localize.LanguageTag`: its CLDR
-  # locale id, then language-script-territory, language-script,
-  # language-territory and language. A tag that already carries its
-  # `:cldr_locale_id` has been validated before and is read as it stands;
-  # nothing re-parses or scores it. Without Localize the candidates are the
-  # locale name and each of its shorter prefixes.
+  # candidates are read from the resulting `Localize.LanguageTag`: its
+  # `:resolved_locale_id`, then language-script-territory, language-script,
+  # language-territory and language. The resolved locale is the CLDR locale
+  # the request names, whatever locales the application is configured for,
+  # which is what the CLDR segmentation data is keyed by; the
+  # `:matched_locale_id` is the configured locale that serves it, and would
+  # segment Chinese text by English rules in an application that supports
+  # only `en`. A tag that already carries its `:matched_locale_id` has been
+  # validated before and is read as it stands; nothing re-parses or scores
+  # it. Without Localize the candidates are the locale name and each of its
+  # shorter prefixes.
   defp locale_candidates(nil) do
     []
   end
@@ -907,12 +912,12 @@ defmodule Unicode.String do
 
   if Code.ensure_loaded?(Localize.LanguageTag) do
     # `und` is the root locale, which every data set answers with its default.
-    defp tag_candidates(%Localize.LanguageTag{cldr_locale_id: :und}) do
+    defp tag_candidates(%Localize.LanguageTag{resolved_locale_id: :und}) do
       []
     end
 
     defp tag_candidates(%Localize.LanguageTag{} = language_tag) do
-      %{cldr_locale_id: locale_id, language: language, script: script, territory: territory} =
+      %{resolved_locale_id: locale_id, language: language, script: script, territory: territory} =
         language_tag
 
       [

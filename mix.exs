@@ -1,7 +1,7 @@
 defmodule Unicode.String.MixProject do
   use Mix.Project
 
-  @version "2.4.2"
+  @version "2.4.3"
 
   def project do
     [
@@ -95,7 +95,7 @@ defmodule Unicode.String.MixProject do
       {:unicode_set, "~> 1.8"},
       {:unicode, "~> 2.2"},
       {:trie, "~> 2.0"},
-      {:localize, "~> 1.0-rc", optional: true},
+      {:localize, "~> 1.12", optional: true},
       {:jason, "~> 1.0", optional: true},
       {:sweet_xml, "~> 0.7", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false, optional: true},

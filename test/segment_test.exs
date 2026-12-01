@@ -26,9 +26,9 @@ defmodule UnicodeString.Segment.Test do
       assert Unicode.String.dictionary_locale(~l"en") == {:ok, nil}
     end
 
-    test "A parsed tag without a CLDR locale id is validated once" do
+    test "A parsed tag without a matched locale id is validated once" do
       {:ok, parsed} = Localize.LanguageTag.parse("fr")
-      assert is_nil(parsed.cldr_locale_id)
+      assert is_nil(parsed.matched_locale_id)
       assert Unicode.String.segmentation_locale(:word, parsed) == {:ok, :fr}
     end
 

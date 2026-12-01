@@ -1,5 +1,13 @@
 # Changelog
 
+## Unicode String v2.4.3
+
+This is the changelog for Unicode String v2.4.3 released on November 30th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
+
+### Changes
+
+* Requires `localize ~> 1.12` when Localize is present, and resolves the `:locale` option by the `Localize.LanguageTag`'s `:resolved_locale_id`, so the segmentation rules are those of the locale asked for even when the application's `:supported_locales` do not include it.
+
 ## Unicode String v2.4.2
 
 This is the changelog for Unicode String v2.4.2 released on November 4th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
