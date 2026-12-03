@@ -10,16 +10,67 @@ defmodule Unicode.String.Segment do
   @root_locale "root"
   @suppressions_variable "$Suppressions"
 
+  # These options set unicode mode. Interpret certain
+  # codes like \B and \w in the unicode space, ignore
+  # unescaped whitespace in regexs
+  @regex_options [:unicode, :extended, :ucp, :dollar_endonly, :dotall, :bsr_unicode]
+
+  @rule_splitter "[×÷]"
+
+  @split_options [parts: 2, include_captures: true, trim: true]
+
+  @app_name Mix.Project.config()[:app]
+
+  @doctype "<!DOCTYPE ldml SYSTEM \"../../common/dtd/ldml.dtd\">"
+
   # This is the formal definition but it takes a while to compile
   # and all of the known variable names are in the Latin-1 set
   # defguard is_id_start(char) when Unicode.Set.match?(char, "\\p{ID_start}")
   # defguard is_id_continue(char) when Unicode.Set.match?(char, "\\p{ID_continue}")
 
-  @doc "Identifies if a codepoint is a valid start of an identifier"
+  @doc """
+  Guards that a codepoint can start a segmentation rule variable name.
+
+  ### Arguments
+
+  * `char` is a codepoint.
+
+  ### Returns
+
+  * `true` when `char` is an ASCII upper case letter, or
+
+  * `false` otherwise.
+
+  ### Examples
+
+      iex> require Unicode.String.Segment
+      iex> Unicode.String.Segment.is_id_start(?S)
+      true
+
+  """
   defguard is_id_start(char)
            when char in ?A..?Z
 
-  @doc "Identifies if a codepoint is a valid identifier character"
+  @doc """
+  Guards that a codepoint can continue a segmentation rule variable name.
+
+  ### Arguments
+
+  * `char` is a codepoint.
+
+  ### Returns
+
+  * `true` when `char` is an ASCII letter, digit or underscore, or
+
+  * `false` otherwise.
+
+  ### Examples
+
+      iex> require Unicode.String.Segment
+      iex> Unicode.String.Segment.is_id_continue(?_)
+      true
+
+  """
   defguard is_id_continue(char)
            when char in ?a..?z or char in ?A..?Z or char in ?0..?9 or char == ?_
 
@@ -46,16 +97,17 @@ defmodule Unicode.String.Segment do
   ### Examples
 
       iex> {:ok, rules} = Unicode.String.Segment.rules(:en, :sentence_break)
-      iex> is_list(rules) and rules != []
+      iex> match?([_ | _], rules)
       true
 
       iex> Unicode.String.Segment.rules(:xx, :sentence_break)
       {:error, "Unknown locale \\"xx\\""}
 
   """
+  @spec rules(atom() | String.t(), atom(), list()) :: {:ok, list()} | {:error, String.t()}
   def rules(locale, segment_type, additional_variables \\ []) do
     with {:ok, segment} <- segments(locale, segment_type) do
-      variables = Map.fetch!(segment, :variables) |> expand_variables(additional_variables)
+      variables = expand_variables(Map.fetch!(segment, :variables), additional_variables)
       rules = Map.fetch!(segment, :rules)
 
       rules
@@ -86,10 +138,11 @@ defmodule Unicode.String.Segment do
   ### Examples
 
       iex> rules = Unicode.String.Segment.rules!(:en, :sentence_break)
-      iex> is_list(rules) and rules != []
+      iex> match?([_ | _], rules)
       true
 
   """
+  @spec rules!(atom() | String.t(), atom(), list()) :: list()
   def rules!(locale, segment_type, additional_variables \\ []) do
     case rules(locale, segment_type, additional_variables) do
       {:ok, rules} -> rules
@@ -97,25 +150,37 @@ defmodule Unicode.String.Segment do
     end
   end
 
+  @doc false
   def compile_rules(rules, variables, regex_options) when is_list(rules) do
     rules
     |> expand_rules(variables)
     |> compile_rules(regex_options)
   end
 
-  # These options set unicode mode. Interpret certain
-  # codes like \B and \w in the unicode space, ignore
-  # unescaped whitespace in regexs
-  @regex_options [:unicode, :extended, :ucp, :dollar_endonly, :dotall, :bsr_unicode]
-  @rule_splitter "[×÷]"
-
   defp compile_rules(rules, regex_options) do
     Enum.map(rules, fn {sequence, rule} ->
       [left, operator, right] = Regex.split(~r/#{@rule_splitter}/u, rule, include_captures: true)
-      operator = if operator == "×", do: :no_break, else: :break
 
-      left = if left != "", do: left <> "$", else: left
-      right = if right != "", do: "^" <> right, else: right
+      operator =
+        if operator == "×" do
+          :no_break
+        else
+          :break
+        end
+
+      left =
+        if left != "" do
+          left <> "$"
+        else
+          left
+        end
+
+      right =
+        if right != "" do
+          "^" <> right
+        else
+          right
+        end
 
       {sequence,
        {operator, expand_regex(left, regex_options), expand_regex(right, regex_options)}}
@@ -153,9 +218,9 @@ defmodule Unicode.String.Segment do
       :no_break
 
   """
+  @spec compile_rule(map(), list(), list()) :: {number(), {atom(), term(), term()}}
   def compile_rule(rule, variables, regex_options \\ []) when is_map(rule) do
-    compile_rules([rule], variables, regex_options)
-    |> hd
+    hd(compile_rules([rule], variables, regex_options))
   end
 
   @doc false
@@ -211,6 +276,7 @@ defmodule Unicode.String.Segment do
       {:error, "Unknown locale \\"xx\\""}
 
   """
+  @spec suppressions(atom() | String.t(), atom()) :: {:ok, [String.t()]} | {:error, String.t()}
   def suppressions(locale, segment_type) do
     with {:ok, segment} <- segments(locale, segment_type) do
       {:ok, Map.get(segment, :suppressions, [])}
@@ -241,6 +307,7 @@ defmodule Unicode.String.Segment do
       true
 
   """
+  @spec suppressions!(atom() | String.t(), atom()) :: [String.t()]
   def suppressions!(locale, segment_type) do
     case suppressions(locale, segment_type) do
       {:ok, suppressions} -> suppressions
@@ -290,6 +357,8 @@ defmodule Unicode.String.Segment do
       :no_break
 
   """
+  @spec evaluate_rules(String.t() | {String.t(), String.t()}, list()) ::
+          Unicode.String.break_match()
   def evaluate_rules(string, rules) when is_binary(string) do
     evaluate_rules({"", string}, rules)
   end
@@ -322,8 +391,6 @@ defmodule Unicode.String.Segment do
   defp return_break_or_no_break({:pass, operator, result}) do
     {operator, result}
   end
-
-  @split_options [parts: 2, include_captures: true, trim: true]
 
   # Process an `:any op regex` rule at end of string
   defp evaluate_rule(
@@ -469,10 +536,6 @@ defmodule Unicode.String.Segment do
     {"", rest}
   end
 
-  @app_name Mix.Project.config()[:app]
-
-  @doctype "<!DOCTYPE ldml SYSTEM \"../../common/dtd/ldml.dtd\">"
-
   @doc false
   def segments_dir do
     Path.join(:code.priv_dir(@app_name), "/segments")
@@ -511,6 +574,7 @@ defmodule Unicode.String.Segment do
       true
 
   """
+  @spec known_segmentation_locales() :: [atom()]
   def known_segmentation_locales do
     locale_map()
     |> Map.keys()
@@ -544,7 +608,7 @@ defmodule Unicode.String.Segment do
       {:error, "Unknown locale \\"xx-YY\\""}
 
   """
-
+  @spec ancestors(String.t()) :: {:ok, [String.t()]} | {:error, String.t()}
   def ancestors(locale_name) do
     if Map.get(locale_map(), locale_name) do
       case String.split(locale_name, "-") do

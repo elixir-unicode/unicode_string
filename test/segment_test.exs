@@ -38,6 +38,24 @@ defmodule UnicodeString.Segment.Test do
       assert Unicode.String.segmentation_locale(:word, "zh-HK") == {:ok, :"zh-Hant-HK"}
       assert Unicode.String.segmentation_locale(:word, :"en-US") == {:ok, :en}
     end
+
+    test "Data locales are matched by the resolved locale id of their validated tags" do
+      # `en-US` and `en-US-POSIX` validate to `en`, and `root` to `und`, so no
+      # request reaches them by name; `root` is the default.
+      assert Unicode.String.segmentation_locale(:word, "en-US-POSIX") == {:ok, :en}
+      assert Unicode.String.segmentation_locale(:word, "en-US-u-va-posix") == {:ok, :en}
+      assert Unicode.String.segmentation_locale(:word, :root) == {:ok, :root}
+      assert Unicode.String.segmentation_locale(:line, "zh-Hant-TW") == {:ok, :"zh-Hant"}
+      assert Unicode.String.segmentation_locale(:line, :zh_Hant_HK) == {:ok, :"zh-Hant"}
+      assert Unicode.String.casing_locale("el-CY") == {:ok, :el}
+    end
+
+    test "A locale Localize refuses resolves to the default" do
+      for locale <- ["", :"", "not a locale", "xx-$$"] do
+        assert Unicode.String.segmentation_locale(:word, locale) == {:ok, :root}
+        assert Unicode.String.casing_locale(locale) == {:ok, :any}
+      end
+    end
   end
 
   test "Resolving the segmentation locale from a string" do

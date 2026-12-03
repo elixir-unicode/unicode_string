@@ -19,6 +19,8 @@ defmodule Unicode.String.Case.Mapping.Greek do
   @remove_iota_regex Regex.compile!(@remove_iota, "u")
 
   @doc """
+  Upper cases a string by the Greek rules, removing accents.
+
   This implementation currently implements the `el-Upper` transform
   from CLDR.
 
@@ -76,8 +78,26 @@ defmodule Unicode.String.Case.Mapping.Greek do
   > with an accent on the first vowel lose the accent and gain a diaeresis
   > on the second vowel (άι/ΑΪ).
 
+  ### Arguments
+
+  * `string` is any `t:String.t/0`.
+
+  ### Returns
+
+  * The upper cased string with Greek accents removed.
+
+  ### Examples
+
+      iex> Unicode.String.Case.Mapping.Greek.upcase("Πατάτα")
+      "ΠΑΤΑΤΑ"
+
   """
+  @spec upcase(String.t()) :: String.t()
   def upcase(string) do
+    Unicode.String.Validity.map_valid(string, &upcase_valid/1)
+  end
+
+  defp upcase_valid(string) do
     string
     |> String.normalize(:nfd)
     |> String.replace(@remove_accents_regex, "")

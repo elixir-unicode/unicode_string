@@ -46,9 +46,13 @@ defmodule Unicode.String.IcuRbbiParser do
   end
 
   # Join physical lines ending in a backslash to the next line.
-  defp join_continuations(lines), do: do_join(lines, [])
+  defp join_continuations(lines) do
+    do_join(lines, [])
+  end
 
-  defp do_join([], acc), do: Enum.reverse(acc)
+  defp do_join([], acc) do
+    Enum.reverse(acc)
+  end
 
   defp do_join([line | rest], acc) do
     if String.ends_with?(line, "\\") do
@@ -227,20 +231,25 @@ defmodule Unicode.String.IcuRbbiParser do
   end
 
   # An escaped U+2022 (BULLET) acts as a break marker, just like a raw •.
-  defp do_parse(<<"\\\\", rest::binary>>, segs, current, input),
-    do: do_parse(rest, segs, current <> "\\", input <> "\\")
+  defp do_parse(<<"\\\\", rest::binary>>, segs, current, input) do
+    do_parse(rest, segs, current <> "\\", input <> "\\")
+  end
 
-  defp do_parse(<<"\\n", rest::binary>>, segs, current, input),
-    do: do_parse(rest, segs, current <> "\n", input <> "\n")
+  defp do_parse(<<"\\n", rest::binary>>, segs, current, input) do
+    do_parse(rest, segs, current <> "\n", input <> "\n")
+  end
 
-  defp do_parse(<<"\\r", rest::binary>>, segs, current, input),
-    do: do_parse(rest, segs, current <> "\r", input <> "\r")
+  defp do_parse(<<"\\r", rest::binary>>, segs, current, input) do
+    do_parse(rest, segs, current <> "\r", input <> "\r")
+  end
 
-  defp do_parse(<<"\\t", rest::binary>>, segs, current, input),
-    do: do_parse(rest, segs, current <> "\t", input <> "\t")
+  defp do_parse(<<"\\t", rest::binary>>, segs, current, input) do
+    do_parse(rest, segs, current <> "\t", input <> "\t")
+  end
 
-  defp do_parse(<<"\\f", rest::binary>>, segs, current, input),
-    do: do_parse(rest, segs, current <> "\f", input <> "\f")
+  defp do_parse(<<"\\f", rest::binary>>, segs, current, input) do
+    do_parse(rest, segs, current <> "\f", input <> "\f")
+  end
 
   # Escape any other character literally (covers \<, \>, etc.)
   defp do_parse(<<"\\", ch::utf8, rest::binary>>, segs, current, input) do
@@ -268,8 +277,11 @@ defmodule Unicode.String.IcuRbbiParser do
     do_parse(rest, segs, current <> s, input <> s)
   end
 
-  defp flush(rest, segs, "", input), do: do_parse(rest, segs, "", input)
+  defp flush(rest, segs, "", input) do
+    do_parse(rest, segs, "", input)
+  end
 
-  defp flush(rest, segs, current, input),
-    do: do_parse(rest, [current | segs], "", input)
+  defp flush(rest, segs, current, input) do
+    do_parse(rest, [current | segs], "", input)
+  end
 end

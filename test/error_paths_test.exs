@@ -67,4 +67,19 @@ defmodule Unicode.String.ErrorPathsTest do
       assert {_operator, _} = Segment.evaluate_rules({"Hello.", ""}, rules)
     end
   end
+
+  describe "dictionary break with a locale that has no dictionary" do
+    test "split/2 returns the string as one segment" do
+      for locale <- [:fr, nil, :"", "", "garbage", %{language: :fr}] do
+        assert ["bonjour tout"] = Unicode.String.DictionaryBreak.split("bonjour tout", locale)
+      end
+    end
+
+    test "split_with_fallback/3 hands the string to the fallback" do
+      for locale <- [:fr, nil, :"", "", "garbage"] do
+        assert ["bonjour tout"] =
+                 Unicode.String.DictionaryBreak.split_with_fallback("bonjour tout", locale, &[&1])
+      end
+    end
+  end
 end

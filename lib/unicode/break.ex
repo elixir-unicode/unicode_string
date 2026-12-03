@@ -40,6 +40,30 @@ defmodule Unicode.String.Break do
   # break algorithm for script-specific ranges.
   @lookahead_dictionary_locales [:th, :lo, :km, :my]
 
+  # Scripts whose runs need dictionary-based line break.
+  @dict_line_scripts [
+    {:th, 0x0E01..0x0E5B},
+    {:lo, 0x0E81..0x0EDF},
+    {:my, 0x1000..0x109F},
+    {:km, 0x1780..0x17FF}
+  ]
+
+  # Minimum codepoints in a contiguous dict-script run before we attempt
+  # dictionary-based line break on it. Mirrors DictionaryBreak.@min_word_span.
+  @min_dict_run 4
+
+  # Every dictionary script lies in U+0E01..U+17FF, which UTF-8 encodes with a
+  # lead byte of 0xE0 or 0xE1. Neither byte can occur as a continuation byte, so
+  # a string containing neither cannot contain a dictionary character. The test
+  # is a single `:binary.match`, against `detect_dict_script/1`'s scan of the
+  # segment once per script. It over-reports — other scripts in U+0800..U+1FFF
+  # share those lead bytes — and the full check then rejects them.
+  @dictionary_lead_bytes [<<0xE0>>, <<0xE1>>]
+
+  @combining_categories [:Mn, :Mc, :Me]
+
+  @empty_set MapSet.new()
+
   ## ----------------------------------------------------------------------
   ## Public API: break? / break / split / next
   ## ----------------------------------------------------------------------
@@ -70,9 +94,18 @@ defmodule Unicode.String.Break do
         {op, {string_before, {"", ""}}}
 
       {_, _} ->
-        <<char::utf8, rest::binary>> = string_after
-        {op, {string_before, {<<char::utf8>>, rest}}}
+        {op, {string_before, first_character(string_after)}}
     end
+  end
+
+  # The first character and the rest. A byte that is not valid UTF-8 counts as
+  # a character of its own, as it does when segmenting.
+  defp first_character(<<char::utf8, rest::binary>>) do
+    {<<char::utf8>>, rest}
+  end
+
+  defp first_character(<<byte, rest::binary>>) do
+    {<<byte>>, rest}
   end
 
   # Resolve the break operation for a single boundary by delegating to
@@ -94,8 +127,13 @@ defmodule Unicode.String.Break do
     to_op(L.break?(string_before, string_after, locale))
   end
 
-  defp to_op(true), do: :break
-  defp to_op(false), do: :no_break
+  defp to_op(true) do
+    :break
+  end
+
+  defp to_op(false) do
+    :no_break
+  end
 
   ## ---- split / next dispatch -------------------------------------------
 
@@ -141,7 +179,7 @@ defmodule Unicode.String.Break do
   # `trim: true` drops segments that are entirely white space.
   defp reject_white_space(segments, options) do
     if Keyword.get(options, :trim, false) do
-      Enum.reject(segments, &Unicode.Property.white_space?/1)
+      Enum.reject(segments, &white_space?/1)
     else
       segments
     end
@@ -149,10 +187,17 @@ defmodule Unicode.String.Break do
 
   defp stream_reject_white_space(segments, options) do
     if Keyword.get(options, :trim, false) do
-      Stream.reject(segments, &Unicode.Property.white_space?/1)
+      Stream.reject(segments, &white_space?/1)
     else
       segments
     end
+  end
+
+  @doc false
+  # Whether a segment is white space. A byte that is not valid UTF-8 is not, and
+  # `Unicode.Property.white_space?/1` raises on one, so it is not asked.
+  def white_space?(segment) do
+    String.valid?(segment) and Unicode.Property.white_space?(segment)
   end
 
   @doc false
@@ -199,26 +244,15 @@ defmodule Unicode.String.Break do
     |> reject_white_space(options)
   end
 
-  # Scripts whose runs need dictionary-based line break.
-  @dict_line_scripts [
-    {:th, 0x0E01..0x0E5B},
-    {:lo, 0x0E81..0x0EDF},
-    {:my, 0x1000..0x109F},
-    {:km, 0x1780..0x17FF}
-  ]
-
-  # If a rule-based segment contains a contiguous run of chars in one
-  # of the dictionary scripts, replace that run with its dictionary
-  # word breaks (keeping any surrounding non-dict prefix attached to
-  # the first dict word and any non-dict suffix attached to the last).
-  # Minimum codepoints in a contiguous dict-script run before we attempt
-  # dictionary-based line break on it. Mirrors DictionaryBreak.@min_word_span.
-  @min_dict_run 4
-
   @doc false
   # Applies dictionary-based breaking to a rule-based line segment. Exposed so
   # that an alternative rule engine can reuse it rather than reimplement the
   # dictionary pass; `Unicode.String.Dfa` does exactly that.
+  #
+  # If a rule-based segment contains a contiguous run of chars in one
+  # of the dictionary scripts, replace that run with its dictionary
+  # word breaks (keeping any surrounding non-dict prefix attached to
+  # the first dict word and any non-dict suffix attached to the last).
   def dict_subsplit_line(segment) do
     if maybe_dictionary_script?(segment) do
       dict_subsplit_run(segment)
@@ -226,14 +260,6 @@ defmodule Unicode.String.Break do
       [segment]
     end
   end
-
-  # Every dictionary script lies in U+0E01..U+17FF, which UTF-8 encodes with a
-  # lead byte of 0xE0 or 0xE1. Neither byte can occur as a continuation byte, so
-  # a string containing neither cannot contain a dictionary character. The test
-  # is a single `:binary.match`, against `detect_dict_script/1`'s scan of the
-  # segment once per script. It over-reports — other scripts in U+0800..U+1FFF
-  # share those lead bytes — and the full check then rejects them.
-  @dictionary_lead_bytes [<<0xE0>>, <<0xE1>>]
 
   defp maybe_dictionary_script?(string) do
     :binary.match(string, @dictionary_lead_bytes) != :nomatch
@@ -283,8 +309,13 @@ defmodule Unicode.String.Break do
     |> Enum.reverse()
   end
 
-  defp starts_in_script?(<<codepoint::utf8, _rest::binary>>, range), do: codepoint in range
-  defp starts_in_script?(_binary, _range), do: false
+  defp starts_in_script?(<<codepoint::utf8, _rest::binary>>, range) do
+    codepoint in range
+  end
+
+  defp starts_in_script?(_binary, _range) do
+    false
+  end
 
   defp ends_in_script?(binary, range) do
     case :unicode.characters_to_list(binary) do
@@ -297,9 +328,13 @@ defmodule Unicode.String.Break do
   # segment. This matches LB18 ("SP ÷"), where a trailing space attaches
   # to the word it follows. The dictionary fallback tends to emit such
   # whitespace as standalone segments.
-  defp merge_trailing_whitespace([head | rest]), do: merge_trailing_whitespace(rest, [head])
+  defp merge_trailing_whitespace([head | rest]) do
+    merge_trailing_whitespace(rest, [head])
+  end
 
-  defp merge_trailing_whitespace([], acc), do: Enum.reverse(acc)
+  defp merge_trailing_whitespace([], acc) do
+    Enum.reverse(acc)
+  end
 
   defp merge_trailing_whitespace([next | rest], [prev | acc_rest] = acc) do
     if whitespace_only?(next) and prev != "" do
@@ -309,8 +344,13 @@ defmodule Unicode.String.Break do
     end
   end
 
-  defp whitespace_only?(""), do: false
-  defp whitespace_only?(s), do: String.trim(s) == ""
+  defp whitespace_only?("") do
+    false
+  end
+
+  defp whitespace_only?(s) do
+    String.trim(s) == ""
+  end
 
   # Returns `{locale, range}` of the dictionary script if `segment`
   # contains a run of at least `@min_dict_run` consecutive characters
@@ -321,13 +361,25 @@ defmodule Unicode.String.Break do
     end)
   end
 
-  defp has_run_in?(_, _range, run) when run >= @min_dict_run, do: true
-  defp has_run_in?(<<>>, _range, _run), do: false
+  defp has_run_in?(_, _range, run) when run >= @min_dict_run do
+    true
+  end
+
+  defp has_run_in?(<<>>, _range, _run) do
+    false
+  end
 
   defp has_run_in?(<<cp::utf8, rest::binary>>, range, run) do
-    if cp in range,
-      do: has_run_in?(rest, range, run + 1),
-      else: has_run_in?(rest, range, 0)
+    if cp in range do
+      has_run_in?(rest, range, run + 1)
+    else
+      has_run_in?(rest, range, 0)
+    end
+  end
+
+  # A byte that is not valid UTF-8 ends any run.
+  defp has_run_in?(<<_byte, rest::binary>>, range, _run) do
+    has_run_in?(rest, range, 0)
   end
 
   defp split_segment(string, locale, break, options) do
@@ -338,7 +390,9 @@ defmodule Unicode.String.Break do
   end
 
   @doc false
-  def next("", _locale, _break, _options), do: nil
+  def next("", _locale, _break, _options) do
+    nil
+  end
 
   def next(string, locale, :word = break, options)
       when locale in @dictionary_locales do
@@ -434,7 +488,7 @@ defmodule Unicode.String.Break do
   end
 
   defp repeat_if_trimming_required({match, rest}, locale, break, options, true) do
-    if Unicode.Property.white_space?(match) do
+    if white_space?(match) do
       next(rest, locale, break, options)
     else
       {match, rest}
@@ -447,11 +501,11 @@ defmodule Unicode.String.Break do
 
   ## ---- dictionary-driven word splitting (CJK and friends) --------------
 
-  defp next_dict({string_before, ""}, _locale, _options), do: {string_before, ""}
+  defp next_dict({string_before, ""}, _locale, _options) do
+    {string_before, ""}
+  end
 
-  defp next_dict({string_before, string_after}, locale, options) do
-    <<next::utf8, rest::binary>> = string_after
-
+  defp next_dict({string_before, <<next::utf8, rest::binary>> = string_after}, locale, options) do
     if Dictionary.dictionary_script?(next, locale) do
       next_dict_word({string_before, string_after}, {next, rest}, locale, options)
     else
@@ -459,6 +513,11 @@ defmodule Unicode.String.Break do
       # here so the dictionary must not consume any further.
       {string_before, string_after}
     end
+  end
+
+  # A byte that is not valid UTF-8 also ends the dictionary script run.
+  defp next_dict({string_before, string_after}, _locale, _options) do
+    {string_before, string_after}
   end
 
   defp next_dict_word({string_before, string_after}, {next, rest}, locale, options) do
@@ -481,8 +540,6 @@ defmodule Unicode.String.Break do
     end
   end
 
-  @combining_categories [:Mn, :Mc, :Me]
-
   defp absorb_combining_marks(word, <<next::utf8, rest::binary>> = after_word) do
     if Unicode.category(next) in @combining_categories do
       absorb_combining_marks(word <> <<next::utf8>>, rest)
@@ -491,7 +548,14 @@ defmodule Unicode.String.Break do
     end
   end
 
-  defp absorb_combining_marks(word, ""), do: {word, ""}
+  defp absorb_combining_marks(word, "") do
+    {word, ""}
+  end
+
+  # A byte that is not valid UTF-8 is not a combining mark.
+  defp absorb_combining_marks(word, after_word) do
+    {word, after_word}
+  end
 
   ## ----------------------------------------------------------------------
   ## Suppressions (sentence break, locale-specific abbreviations)
@@ -517,7 +581,7 @@ defmodule Unicode.String.Break do
 
       # Only emit a per-locale clause when the suppression set is
       # non-empty. Empty sets fall through to the catch-all below.
-      if cleaned != [] do
+      if match?([_ | _], cleaned) do
         defp suppression_set(unquote(locale), unquote(segment_type)) do
           unquote(Macro.escape(MapSet.new(cleaned)))
         end
@@ -533,11 +597,17 @@ defmodule Unicode.String.Break do
     end
   end
 
-  @empty_set MapSet.new()
-  defp suppression_set(_locale, _segment_type), do: @empty_set
+  defp suppression_set(_locale, _segment_type) do
+    @empty_set
+  end
 
-  def suppressions(_locale, _segment_type), do: []
-  def variables(_locale, _segment_type), do: []
+  def suppressions(_locale, _segment_type) do
+    []
+  end
+
+  def variables(_locale, _segment_type) do
+    []
+  end
 
   defp sentence_suppressions(locale, options) do
     if Keyword.get(options, :suppressions, true) do

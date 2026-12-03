@@ -7,11 +7,11 @@ defmodule Unicode.String.CaseMappingConformanceTest do
   # Unicode special casing data, so the only way to exercise it is to drive it
   # from the same data. Entries carrying a context (`final_sigma`, `after_i` and
   # the rest) need surrounding text to trigger and are covered separately below.
-  @entries Enum.filter(Unicode.Utils.casing_in_order(), &(&1[:context] == nil))
+  @entries Enum.filter(Unicode.Utils.casing_in_order(), &is_nil(&1[:context]))
 
   defp mismatches(key, fun) do
     @entries
-    |> Enum.filter(&(&1[key] != nil))
+    |> Enum.filter(&(not is_nil(&1[key])))
     |> Enum.reject(fn entry ->
       fun.(<<entry.codepoint::utf8>>, entry.language) ==
         :unicode.characters_to_binary(entry[key])
@@ -22,19 +22,24 @@ defmodule Unicode.String.CaseMappingConformanceTest do
   end
 
   test "every uncontextual upper case mapping" do
-    assert mismatches(:upper, &Mapping.upcase/2) == []
+    assert [] = mismatches(:upper, &Mapping.upcase/2)
   end
 
   test "every uncontextual lower case mapping" do
-    assert mismatches(:lower, &Mapping.downcase/2) == []
+    assert [] = mismatches(:lower, &Mapping.downcase/2)
   end
 
   test "every uncontextual title case mapping" do
-    assert mismatches(:title, &Mapping.titlecase/2) == []
+    assert [] = mismatches(:title, &Mapping.titlecase/2)
   end
 
   test "the data covers every special casing language" do
-    languages = @entries |> Enum.map(& &1.language) |> Enum.uniq() |> Enum.sort()
+    languages =
+      @entries
+      |> Enum.map(& &1.language)
+      |> Enum.uniq()
+      |> Enum.sort()
+
     assert languages == [:any, :az, :lt, :tr]
   end
 

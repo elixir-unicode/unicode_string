@@ -20,11 +20,25 @@ defmodule Unicode.String.TestDataParser do
     "<<" <> Enum.join(codepoints, ", ") <> ">>"
   end
 
-  defp pad(<<_::utf8, _::utf8, _::utf8, _::utf8, _::utf8>>), do: ""
-  defp pad(<<_::utf8, _::utf8, _::utf8, _::utf8>>), do: ""
-  defp pad(<<_::utf8, _::utf8, _::utf8>>), do: "0"
-  defp pad(<<_::utf8, _::utf8>>), do: "00"
-  defp pad(<<_::utf8>>), do: "000"
+  defp pad(<<_::utf8, _::utf8, _::utf8, _::utf8, _::utf8>>) do
+    ""
+  end
+
+  defp pad(<<_::utf8, _::utf8, _::utf8, _::utf8>>) do
+    ""
+  end
+
+  defp pad(<<_::utf8, _::utf8, _::utf8>>) do
+    "0"
+  end
+
+  defp pad(<<_::utf8, _::utf8>>) do
+    "00"
+  end
+
+  defp pad(<<_::utf8>>) do
+    "000"
+  end
 
   def tests(path \\ @word_break) do
     path

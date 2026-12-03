@@ -11,8 +11,8 @@ defmodule Unicode.String.ApiExerciseTest do
   describe "standalone grapheme break functions" do
     test "split/1, next/1 and break?/2" do
       assert Dfa.Grapheme.split("abc") == ["a", "b", "c"]
-      assert Dfa.Grapheme.split("") == []
-      assert Dfa.Grapheme.next("") == nil
+      assert [] = Dfa.Grapheme.split("")
+      assert is_nil(Dfa.Grapheme.next(""))
       assert Dfa.Grapheme.break?("", "x")
       assert Dfa.Grapheme.break?("ab", "c")
     end
@@ -21,8 +21,8 @@ defmodule Unicode.String.ApiExerciseTest do
   describe "standalone line break functions" do
     test "split/1, next/1 and break?/2" do
       assert Dfa.Line.split("a b c") == ["a ", "b ", "c"]
-      assert Dfa.Line.split("") == []
-      assert Dfa.Line.next("") == nil
+      assert [] = Dfa.Line.split("")
+      assert is_nil(Dfa.Line.next(""))
       assert Dfa.Line.break?("", "x")
       assert Dfa.Line.break?("x", "")
       assert Dfa.Line.break?("ab ", "cd")
@@ -50,7 +50,7 @@ defmodule Unicode.String.ApiExerciseTest do
     test "stream/2 yields the same segments as split/2" do
       string = "The cat. The dog."
 
-      assert string |> String.stream(break: :sentence) |> Enum.to_list() ==
+      assert Enum.to_list(String.stream(string, break: :sentence)) ==
                String.split(string, break: :sentence)
     end
   end
@@ -91,8 +91,8 @@ defmodule Unicode.String.ApiExerciseTest do
     end
 
     test "split/2 and split_with_fallback/3 handle the empty string" do
-      assert DictionaryBreak.split("", :th) == []
-      assert DictionaryBreak.split_with_fallback("", :th, fn segment -> [segment] end) == []
+      assert [] = DictionaryBreak.split("", :th)
+      assert [] = DictionaryBreak.split_with_fallback("", :th, fn segment -> [segment] end)
     end
 
     test "Thai MAIYAMOK repetition mark is absorbed into the preceding word" do
@@ -111,18 +111,18 @@ defmodule Unicode.String.ApiExerciseTest do
     end
 
     test "suppressions/2 and variables/2 fall back to empty lists" do
-      assert Break.suppressions(:nonexistent_locale, :sentence_break) == []
-      assert Break.variables(:nonexistent_locale, :sentence_break) == []
+      assert [] = Break.suppressions(:nonexistent_locale, :sentence_break)
+      assert [] = Break.variables(:nonexistent_locale, :sentence_break)
     end
   end
 
   describe "Segment suppression variables" do
     test "a segment type with suppressions yields a variable" do
-      assert Segment.suppressions_variable("en", :sentence_break) != nil
+      refute is_nil(Segment.suppressions_variable("en", :sentence_break))
     end
 
     test "a segment type without suppressions yields nil" do
-      assert Segment.suppressions_variable("en", :word_break) == nil
+      assert is_nil(Segment.suppressions_variable("en", :word_break))
     end
   end
 end

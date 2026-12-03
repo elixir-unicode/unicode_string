@@ -22,7 +22,10 @@ defmodule Unicode.String.DictionaryUnavailableTest do
 
     on_exit(fn ->
       File.rename!(backup, path)
-      if dictionary, do: :persistent_term.put({@app_name, :km}, dictionary)
+
+      if dictionary do
+        :persistent_term.put({@app_name, :km}, dictionary)
+      end
     end)
 
     :ok

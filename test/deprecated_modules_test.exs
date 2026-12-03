@@ -4,13 +4,16 @@ defmodule Unicode.String.DeprecatedModulesTest do
   alias Unicode.String.Break
   alias Unicode.String.Dfa
 
+  @text "Hello there. Mr. Smith went to Ph.D. school in café Zürich!"
+
+  @none MapSet.new()
+
   # These modules are deprecated shims over the generated engines. They are
   # called through `apply/3` so that compiling this file does not emit the
   # deprecation warning they exist to produce.
-  defp call(module, function, arguments), do: apply(module, function, arguments)
-
-  @text "Hello there. Mr. Smith went to Ph.D. school in café Zürich!"
-  @none MapSet.new()
+  defp call(module, function, arguments) do
+    apply(module, function, arguments)
+  end
 
   describe "the deprecated modules delegate without changing behaviour" do
     test "grapheme" do

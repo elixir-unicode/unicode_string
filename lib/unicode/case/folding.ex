@@ -23,25 +23,25 @@ defmodule Unicode.String.Case.Folding do
   Returns a string after applying the Unicode
   Case Folding algorithm.
 
-  Case folding is intended to suport case
-  insensitve string comparisons such as that
+  Case folding is intended to support case
+  insensitive string comparisons such as that
   implemented by `Unicode.String.equals_ignoring_case?/2` which
   calls this function on its parameters.
 
   ### Arguments
 
-  * `string` is any `String.t()`
+  * `string` is any `String.t()`.
 
-  * `mode or language tag` is either the atoms `:turkic` or `nil`
-    or a map that includes the key `:language` with a value that
-    is a lowercase atom representing an [ISO 639-1](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes)
+  * `mode_or_language` is either the atom `:turkic`, `nil`, a language
+    atom such as `:tr`, or a map that includes the key `:language` with a
+    value that is a lowercase atom representing an [ISO 639-1](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes)
     language code. The [Localize.LanguageTag](https://hexdocs.pm/localize/Localize.LanguageTag.html) which is defined
     as part of [localize](https://hex.pm/packages/localize) is one
     such example. The default is `nil`.
 
   ### Returns
 
-    * The case folded string
+  * The case folded string.
 
   ### Notes
 
@@ -60,7 +60,7 @@ defmodule Unicode.String.Case.Folding do
       iex> Unicode.String.Case.Folding.fold("grüßen")
       "grüssen"
 
-      iex(13)> Unicode.String.Case.Folding.fold("I")
+      iex> Unicode.String.Case.Folding.fold("I")
       "i"
 
       # Turkic languages such as Turkish and Azerbaijani have
@@ -72,9 +72,8 @@ defmodule Unicode.String.Case.Folding do
       "ı"
 
   """
-  def fold(string) when is_binary(string) do
-    fold(string, :full, nil)
-  end
+  @spec fold(String.t(), atom() | map()) :: String.t()
+  def fold(string, mode_or_language \\ nil)
 
   def fold(string, %{language: language}) when language in @turkic_languages do
     fold(string, :full, :turkic)
@@ -97,7 +96,12 @@ defmodule Unicode.String.Case.Folding do
   end
 
   for [status, from, to] <- Unicode.Utils.case_folding(), status in @fold_status do
-    to = if is_list(to), do: List.to_string(to), else: List.to_string([to])
+    to =
+      if is_list(to) do
+        List.to_string(to)
+      else
+        List.to_string([to])
+      end
 
     case status do
       :turkic ->
@@ -119,6 +123,11 @@ defmodule Unicode.String.Case.Folding do
 
   defp fold(<<from::utf8, rest::binary>>, status, mode) do
     <<from::utf8, fold(rest, status, mode)::binary>>
+  end
+
+  # A byte that is not valid UTF-8 is kept as it is.
+  defp fold(<<byte, rest::binary>>, status, mode) do
+    <<byte, fold(rest, status, mode)::binary>>
   end
 
   defp fold("", _, _) do

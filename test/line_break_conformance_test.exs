@@ -90,16 +90,22 @@ defmodule Unicode.String.LineBreakConformanceTest do
           {input <> char, segs, cur <> char}
 
         {:"÷", _}, {input, segs, cur} ->
-          if cur == "", do: {input, segs, ""}, else: {input, [cur | segs], ""}
+          if cur == "" do
+            {input, segs, ""}
+          else
+            {input, [cur | segs], ""}
+          end
 
         {:"×", _}, {input, segs, cur} ->
           {input, segs, cur}
       end)
 
     expected =
-      if current == "",
-        do: Enum.reverse(segments_rev),
-        else: Enum.reverse([current | segments_rev])
+      if current == "" do
+        Enum.reverse(segments_rev)
+      else
+        Enum.reverse([current | segments_rev])
+      end
 
     {input, expected}
   end

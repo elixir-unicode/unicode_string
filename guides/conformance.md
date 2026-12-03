@@ -2,7 +2,7 @@
 
 This guide describes how `unicode_string` conforms to the Unicode segmentation standards — [UAX #29](https://unicode.org/reports/tr29/) for grapheme, word and sentence breaking and [UAX #14](https://www.unicode.org/reports/tr14/) for line breaking — and where it differs from the ICU reference implementation.
 
-## Standards Implemented
+## Standards implemented
 
 | Standard | Scope | Status |
 |----------|-------|--------|
@@ -11,7 +11,7 @@ This guide describes how `unicode_string` conforms to the Unicode segmentation s
 
 All four break types defined by CLDR are supported: grapheme cluster break, word break, sentence break, and line break.
 
-## Rule Source
+## Rule source
 
 Each break type is implemented as a *table-driven engine* generated at compile time from the state machine tables published in [PRI #555](https://www.unicode.org/review/pri555/). A symbol table resolves each character to a symbol, and a transition table drives a deterministic automaton across the string in one pass; no rule of the annex appears as code. Adopting a new Unicode version is a data update rather than a re-reading of the rules.
 
@@ -79,7 +79,7 @@ Implements UAX #29 word break rules as customised by CLDR. The CLDR rules are us
 
 CLDR modifies the `$MidLetter` variable to exclude three characters:
 
-```
+```text
 Unicode:  $MidLetter = \p{Word_Break=MidLetter}
 CLDR:     $MidLetter = [\p{Word_Break=MidLetter} - [: \uFE55 \uFF1A]]
 ```
@@ -146,7 +146,7 @@ None is attributable to the line break rules. Every plain-locale block that does
 
 Raising the ceiling further means preserving the `lb=` attribute when reading the corpus and implementing the modes behind it. As the corpus is read today, `ja` and `ja@lb=loose` collapse to one label and pair the same input with different expected output, so no implementation can satisfy both at once.
 
-## Dictionary Break Algorithm
+## Dictionary break algorithm
 
 The dictionary break algorithm is implemented in `Unicode.String.DictionaryBreak` and applies to Thai, Lao, Khmer, and Burmese. It follows the same approach as ICU's `DictionaryBreakEngine`.
 
@@ -182,7 +182,7 @@ The dictionaries are those shipped with CLDR/ICU, converted to trie structures a
 
 Dictionaries must be downloaded before use with `mix unicode.string.download.dictionaries`.
 
-## Locale Tailoring
+## Locale tailoring
 
 UAX #14 and UAX #29 define one set of rules for every language. CLDR carries per-locale departures from them in `priv/segments/`, and this library applies the ones below. They are handled by `Unicode.String.Break.Tailoring`, outside the break engines, because a table-driven engine resolves a character to a symbol with a table fixed at compile time and has nowhere to put a per-locale exception.
 
@@ -208,7 +208,7 @@ Three CLDR tailorings are not implemented. `en-US-POSIX` moves `.` from `$MidNum
 * 3-word lookahead algorithm for Southeast Asian dictionary break matching ICU's `DictionaryBreakEngine`.
 * Abbreviation suppression for sentence breaks using locale-specific lists.
 * CLDR `$MidLetter` modification for word breaks (excluding colons).
-* Locale tailoring of break classes for Greek sentences and CJK lines; see *Locale Tailoring* above.
+* Locale tailoring of break classes for Greek sentences and CJK lines; see *Locale tailoring* above.
 
 ### Different approach
 
@@ -280,6 +280,6 @@ The gap between the last two columns is the cost of the boundary — converting 
 
 The practical conclusion is that the NIF is worth enabling for **line breaking and the dictionary locales**, where it is 5–7× faster, and close to pointless for word and grapheme breaking, where the byte-level fast paths bring the native implementation to within 1.3–1.5× of it. Sentence breaking sits in between. Since the NIF also brings ICU's own locale tailorings and its own dictionaries, enabling it changes results as well as timings; it is not a drop-in accelerator.
 
-## Unicode Version
+## Unicode version
 
 Rules and property data correspond to Unicode 18.0. Note that Unicode 18 changed rule GB9c: a linker no longer requires a preceding `Indic_Conjunct_Break=Consonant`, so a conjunct sequence can open from any position including the start of text. UAX #29 revision 49, published with Unicode 18.0, gives the revised rule as `\p{InCB=Linker} \p{InCB=Extend}* × \p{InCB=Consonant}`. OTP 29 implements Unicode 17.0, so `String.graphemes/1` also differs from this library on the sequences this change affects.

@@ -15,6 +15,10 @@ defmodule Unicode.String do
   * The [Unicode Line Breaking](https://www.unicode.org/reports/tr14/) algorithm to determine
     line break placement to support word-wrapping.
 
+  A binary that is not valid UTF-8 is passed through rather than raising, as
+  Elixir's `String` module passes it through: segmentation returns each invalid
+  byte as a segment of its own, and casing and folding leave it unchanged.
+
   """
 
   alias Unicode.Property
@@ -23,13 +27,6 @@ defmodule Unicode.String do
   alias Unicode.String.Dictionary
   alias Unicode.String.Nif
   alias Unicode.String.Segment
-
-  defdelegate fold(string), to: Unicode.String.Case.Folding
-  defdelegate fold(string, type), to: Unicode.String.Case.Folding
-
-  defguard is_language(language) when byte_size(language) == 2 or byte_size(language) == 3
-  defguard is_script(script) when byte_size(script) == 4
-  defguard is_territory(territory) when byte_size(territory) == 2
 
   @type string_interval :: {String.t(), String.t()}
   @type break_type :: :grapheme | :word | :line | :sentence
@@ -63,26 +60,69 @@ defmodule Unicode.String do
   @casing_locales (@special_casing_locales ++ Unicode.Utils.known_casing_locales())
                   |> Enum.sort()
 
+  @typedoc "A locale with casing rules of its own, as returned by `special_casing_locales/0`."
+  @type casing_locale :: unquote(Enum.reduce(@casing_locales, &{:|, [], [&1, &2]}))
+
   @segmentation_locales Segment.known_segmentation_locales()
   @dictionary_locales Dictionary.known_dictionary_locales()
 
-  # A caller's locale is resolved to one of the locales a data set knows by
-  # looking up candidate names, so each set is keyed by its locale names in one
-  # spelling. The known locales are hyphenated (`:"zh-Hant"`) while callers
-  # write either `"zh-Hant"` or `"zh_Hant"`, so keys and candidates are both
-  # spelled with underscores.
-  @casing_locale_map Map.new(
-                       @casing_locales,
-                       &{String.replace(Atom.to_string(&1), "-", "_"), &1}
-                     )
-  @segmentation_locale_map Map.new(
-                             @segmentation_locales,
+  if Code.ensure_loaded?(Localize.LanguageTag) do
+    # With Localize, a caller's locale is validated and resolved to the chain of
+    # CLDR locale ids it inherits from, and each data set is keyed by the
+    # `:resolved_locale_id` of its own locales' validated tags. Several data
+    # locales can resolve to one CLDR locale: `en-US` and `en-US-POSIX` both
+    # resolve to `en`, whose data they inherit unchanged, and `root` resolves to
+    # `und`, which no chain names, so it is reached only as the default. Where
+    # locales share an id, the one that is that CLDR locale keeps it.
+    resolved_locale_map = fn locales ->
+      Enum.reduce(locales, %{}, fn locale, locale_map ->
+        case Localize.validate_locale(locale) do
+          {:ok, %{resolved_locale_id: resolved_locale_id}} ->
+            Map.update(locale_map, resolved_locale_id, locale, fn existing ->
+              if existing == resolved_locale_id do
+                existing
+              else
+                locale
+              end
+            end)
+
+          {:error, _reason} ->
+            locale_map
+        end
+      end)
+    end
+
+    @casing_locale_map resolved_locale_map.(@casing_locales)
+    @segmentation_locale_map resolved_locale_map.(@segmentation_locales)
+    @dictionary_locale_map resolved_locale_map.(@dictionary_locales)
+  else
+    # Without Localize there is no language tag to compare, so a caller's locale
+    # is resolved by looking up candidate names, and each set is keyed by its
+    # locale names in one spelling. The known locales are hyphenated
+    # (`:"zh-Hant"`) while callers write either `"zh-Hant"` or `"zh_Hant"`, so
+    # keys and candidates are both spelled with underscores.
+    @casing_locale_map Map.new(
+                         @casing_locales,
+                         &{String.replace(Atom.to_string(&1), "-", "_"), &1}
+                       )
+    @segmentation_locale_map Map.new(
+                               @segmentation_locales,
+                               &{String.replace(Atom.to_string(&1), "-", "_"), &1}
+                             )
+    @dictionary_locale_map Map.new(
+                             @dictionary_locales,
                              &{String.replace(Atom.to_string(&1), "-", "_"), &1}
                            )
-  @dictionary_locale_map Map.new(
-                           @dictionary_locales,
-                           &{String.replace(Atom.to_string(&1), "-", "_"), &1}
-                         )
+  end
+
+  @breaks [:word, :grapheme, :line, :sentence]
+
+  defdelegate fold(string), to: Unicode.String.Case.Folding
+  defdelegate fold(string, type), to: Unicode.String.Case.Folding
+
+  defguard is_language(language) when byte_size(language) == 2 or byte_size(language) == 3
+  defguard is_script(script) when byte_size(script) == 4
+  defguard is_territory(territory) when byte_size(territory) == 2
 
   @doc """
   Compares two strings in a case insensitive
@@ -300,7 +340,7 @@ defmodule Unicode.String do
     default is `true`.
 
   * `:trim` is a boolean indicating if segments
-    the are comprised of only white space are to be
+    that are comprised of only white space are to be
     excluded from the returned list.  The default
     is `false`.
 
@@ -421,7 +461,7 @@ defmodule Unicode.String do
     default is `true`.
 
   * `:trim` is a boolean indicating if segments
-    the are comprised of only white space are to be
+    that are comprised of only white space are to be
     excluded from the returned list.  The default
     is `false`.
 
@@ -438,7 +478,7 @@ defmodule Unicode.String do
 
   """
   @spec split(string :: String.t(), split_options :: list(split_option)) ::
-          [String.t(), ...] | error_return
+          [String.t()] | error_return
 
   def split(string, options \\ []) when is_binary(string) do
     break = Keyword.get(options, :break, @default_break)
@@ -454,22 +494,42 @@ defmodule Unicode.String do
   # NIF was not built, or ICU cannot serve the request, the native
   # implementation answers instead, so the option is always safe to pass.
   defp split_with_backend(string, locale, break, options) do
-    with :nif <- Keyword.get(options, :backend, :native),
-         {:ok, segments} <- Nif.split(string, break, icu_locale(locale)) do
-      segments
-    else
-      _other -> Break.split(string, locale, break, options)
+    backend = Keyword.get(options, :backend, :native)
+    split_with_backend(backend, string, locale, break, options)
+  end
+
+  defp split_with_backend(:nif, string, locale, break, options) do
+    case Nif.split(string, break, icu_locale(locale)) do
+      {:ok, segments} -> segments
+      _unavailable -> Break.split(string, locale, break, options)
     end
   end
 
+  defp split_with_backend(_native, string, locale, break, options) do
+    Break.split(string, locale, break, options)
+  end
+
   # ICU identifies locales with a string; this library uses an atom.
-  defp icu_locale(locale) when is_atom(locale), do: locale |> Atom.to_string() |> icu_locale()
-  defp icu_locale("root"), do: "root"
-  defp icu_locale(locale) when is_binary(locale), do: String.replace(locale, "-", "_")
-  defp icu_locale(_locale), do: "root"
+  defp icu_locale(locale) when is_atom(locale) do
+    locale
+    |> Atom.to_string()
+    |> icu_locale()
+  end
+
+  defp icu_locale("root") do
+    "root"
+  end
+
+  defp icu_locale(locale) when is_binary(locale) do
+    String.replace(locale, "-", "_")
+  end
+
+  defp icu_locale(_locale) do
+    "root"
+  end
 
   defp maybe_trim(list, true) when is_list(list) do
-    Enum.reject(list, &Property.white_space?/1)
+    Enum.reject(list, &Break.white_space?/1)
   end
 
   defp maybe_trim(list, _) do
@@ -527,8 +587,18 @@ defmodule Unicode.String do
   @spec word_like?(segment :: String.t()) :: boolean()
   def word_like?(segment) when is_binary(segment) do
     segment
-    |> String.to_charlist()
-    |> Enum.any?(&Property.alphanumeric?/1)
+    |> String.codepoints()
+    |> Enum.any?(&alphanumeric_character?/1)
+  end
+
+  # A byte that is not valid UTF-8 is a codepoint of its own to
+  # `String.codepoints/1`, and is not alphanumeric.
+  defp alphanumeric_character?(<<codepoint::utf8>>) do
+    Property.alphanumeric?(codepoint)
+  end
+
+  defp alphanumeric_character?(_invalid_byte) do
+    false
   end
 
   @doc """
@@ -570,7 +640,7 @@ defmodule Unicode.String do
     default is `true`.
 
   * `:trim` is a boolean indicating if segments
-    the are comprised of only white space are to be
+    that are comprised of only white space are to be
     excluded from the returned list.  The default
     is `false`.
 
@@ -791,6 +861,7 @@ defmodule Unicode.String do
       [:az, :el, :lt, :nl, :tr]
 
   """
+  @spec special_casing_locales() :: [casing_locale(), ...]
   def special_casing_locales do
     @casing_locales
   end
@@ -812,7 +883,7 @@ defmodule Unicode.String do
   defp casing_locale_from_options(options) do
     options
     |> Keyword.get(:locale)
-    |> locale_candidates()
+    |> locale_candidates(:main)
     |> match_locale(@casing_locale_map, :any)
     |> wrap(:ok)
   end
@@ -821,7 +892,7 @@ defmodule Unicode.String do
     candidates =
       options
       |> Keyword.get(:locale)
-      |> locale_candidates()
+      |> locale_candidates(:segmentations)
 
     segmentation_locale = match_locale(candidates, @segmentation_locale_map, :root)
     dictionary_locale = match_locale(candidates, @dictionary_locale_map, nil)
@@ -837,7 +908,7 @@ defmodule Unicode.String do
   defp segmentation_locale_from_options(_break, options) do
     options
     |> Keyword.get(:locale)
-    |> locale_candidates()
+    |> locale_candidates(:segmentations)
     |> match_locale(@segmentation_locale_map, :root)
     |> wrap(:ok)
   end
@@ -850,7 +921,7 @@ defmodule Unicode.String do
   defp dictionary_locale_from_options(options) do
     options
     |> Keyword.get(:locale)
-    |> locale_candidates()
+    |> locale_candidates(:segmentations)
     |> match_locale(@dictionary_locale_map, nil)
     |> wrap(:ok)
   end
@@ -864,98 +935,69 @@ defmodule Unicode.String do
     Enum.find_value(candidates, default, &Map.get(known_locale_map, &1))
   end
 
-  # The names to look up for a caller's locale, most specific first.
+  # The locale ids to look up for a caller's locale, most specific first.
   #
   # With Localize available the locale is validated once, here, and the
-  # candidates are read from the resulting `Localize.LanguageTag`: its
-  # `:resolved_locale_id`, then language-script-territory, language-script,
-  # language-territory and language. The resolved locale is the CLDR locale
-  # the request names, whatever locales the application is configured for,
-  # which is what the CLDR segmentation data is keyed by; the
-  # `:matched_locale_id` is the configured locale that serves it, and would
-  # segment Chinese text by English rules in an application that supports
-  # only `en`. A tag that already carries its `:matched_locale_id` has been
-  # validated before and is read as it stands; nothing re-parses or scores
-  # it. Without Localize the candidates are the locale name and each of its
-  # shorter prefixes.
-  defp locale_candidates(nil) do
+  # candidates are the CLDR locale ids its validated tag inherits from, as
+  # `Localize.Locale.fallback_chain/2` gives them for `component`:
+  # `:segmentations` for the segmentation and dictionary data, `:main` for
+  # casing. The chain starts at the tag's `:resolved_locale_id`, the CLDR locale
+  # the request names whatever locales the application is configured for, which
+  # is what the CLDR data is keyed by; the `:matched_locale_id` is the
+  # configured locale that serves it, and would segment Chinese text by English
+  # rules in an application that supports only `en`. Every comparison is
+  # between atom locale ids.
+  #
+  # Without Localize there is no tag, and the candidates are the locale name and
+  # each of its shorter prefixes.
+  defp locale_candidates(nil, _component) do
     []
   end
 
-  defp locale_candidates(locale) when is_atom(locale) do
-    locale_candidates(Atom.to_string(locale))
-  end
-
   if Code.ensure_loaded?(Localize.LanguageTag) do
-    defp locale_candidates(%Localize.LanguageTag{} = language_tag) do
-      case Localize.validate_locale(language_tag) do
-        {:ok, language_tag} -> tag_candidates(language_tag)
+    defp locale_candidates(locale, component)
+         when is_atom(locale) or is_binary(locale) or is_struct(locale, Localize.LanguageTag) do
+      case Localize.validate_locale(locale) do
+        {:ok, language_tag} -> chain_candidates(language_tag, component)
         {:error, _reason} -> []
       end
     end
-
-    defp locale_candidates(locale) when is_binary(locale) do
-      case Localize.validate_locale(locale) do
-        {:ok, language_tag} -> tag_candidates(language_tag)
-        {:error, _reason} -> prefix_candidates(locale)
-      end
-    end
   else
-    defp locale_candidates(locale) when is_binary(locale) do
+    defp locale_candidates(locale, component) when is_atom(locale) do
+      locale_candidates(Atom.to_string(locale), component)
+    end
+
+    defp locale_candidates(locale, _component) when is_binary(locale) do
       prefix_candidates(locale)
     end
   end
 
-  defp locale_candidates(_other) do
+  defp locale_candidates(_other, _component) do
     []
   end
 
   if Code.ensure_loaded?(Localize.LanguageTag) do
-    # `und` is the root locale, which every data set answers with its default.
-    defp tag_candidates(%Localize.LanguageTag{resolved_locale_id: :und}) do
-      []
+    defp chain_candidates(%Localize.LanguageTag{resolved_locale_id: locale_id}, component) do
+      case Localize.Locale.fallback_chain(locale_id, component: component) do
+        {:ok, chain} -> chain
+        {:error, _reason} -> []
+      end
     end
+  else
+    # "zh-Hant-HK" is looked up as "zh_Hant_HK", "zh_Hant" and "zh".
+    defp prefix_candidates(locale) do
+      subtags =
+        locale
+        |> String.replace("-", "_")
+        |> String.split("_")
 
-    defp tag_candidates(%Localize.LanguageTag{} = language_tag) do
-      %{resolved_locale_id: locale_id, language: language, script: script, territory: territory} =
-        language_tag
-
-      [
-        normalize_locale_name(Atom.to_string(locale_id)),
-        subtag_name([language, script, territory]),
-        subtag_name([language, script]),
-        subtag_name([language, territory]),
-        subtag_name([language])
-      ]
-      |> Enum.uniq()
-    end
-
-    defp subtag_name(subtags) do
-      subtags
-      |> Enum.reject(&is_nil/1)
-      |> Enum.map_join("_", &Atom.to_string/1)
+      for count <- length(subtags)..1//-1 do
+        subtags
+        |> Enum.take(count)
+        |> Enum.join("_")
+      end
     end
   end
-
-  # "zh-Hant-HK" is looked up as "zh_Hant_HK", "zh_Hant" and "zh".
-  defp prefix_candidates(locale) do
-    subtags =
-      locale
-      |> normalize_locale_name()
-      |> String.split("_")
-
-    for count <- length(subtags)..1//-1 do
-      subtags
-      |> Enum.take(count)
-      |> Enum.join("_")
-    end
-  end
-
-  defp normalize_locale_name(locale) do
-    String.replace(locale, "-", "_")
-  end
-
-  @breaks [:word, :grapheme, :line, :sentence]
 
   defp validate(:break, break) do
     if break in @breaks do

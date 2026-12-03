@@ -77,7 +77,7 @@ defmodule Unicode.String.SegmentApiTest do
       for type <- @segment_types do
         assert {:ok, rules} = Segment.rules("en", type)
         assert is_list(rules)
-        assert rules != []
+        assert [_ | _] = rules
       end
     end
 

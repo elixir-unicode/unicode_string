@@ -23,7 +23,7 @@ defmodule Unicode.String.ExtendedPictographic do
   comparisons and boolean operators only, so it remains valid in a guard.
   """
 
-  @ranges Map.fetch!(Unicode.Emoji.emoji(), :extended_pictographic) |> Enum.sort()
+  @ranges Enum.sort(Map.fetch!(Unicode.Emoji.emoji(), :extended_pictographic))
 
   codepoint = Macro.var(:codepoint, nil)
 

@@ -32,6 +32,7 @@ defmodule Unicode.String.DictionaryBreak do
   """
 
   alias Unicode.String.Dictionary
+  alias Unicode.String.Validity
 
   @root_combine_threshold 3
   @prefix_combine_threshold 3
@@ -77,7 +78,9 @@ defmodule Unicode.String.DictionaryBreak do
 
   ### Returns
 
-  * A list of binary strings representing word segments.
+  * A list of binary strings representing word segments. A locale with no
+    dictionary returns the string as a single segment, and each byte that is
+    not valid UTF-8 is a segment of its own.
 
   ### Examples
 
@@ -87,20 +90,30 @@ defmodule Unicode.String.DictionaryBreak do
       iex> Unicode.String.DictionaryBreak.split("ab", :th)
       ["ab"]
 
+      iex> Unicode.String.DictionaryBreak.split("bonjour", :fr)
+      ["bonjour"]
+
   """
   @spec split(String.t(), atom()) :: [String.t()]
-  def split("", _locale), do: []
+  def split("", _locale) do
+    []
+  end
 
   def split(string, locale) do
+    Validity.flat_map_valid(string, &split_valid(&1, locale))
+  end
+
+  defp split_valid(string, locale) do
     codepoints = String.to_charlist(string)
     len = length(codepoints)
 
-    if len < @min_word_span do
-      [string]
-    else
-      {:ok, dict_locale} = Dictionary.dictionary_locale(locale)
-      breaks = find_breaks(codepoints, 0, len, dict_locale, locale)
-      extract_segments(string, breaks)
+    case Dictionary.dictionary_locale(locale) do
+      {:ok, dict_locale} when len >= @min_word_span ->
+        breaks = find_breaks(codepoints, 0, len, dict_locale, locale)
+        extract_segments(string, breaks)
+
+      _short_or_no_dictionary ->
+        [string]
     end
   end
 
@@ -127,7 +140,8 @@ defmodule Unicode.String.DictionaryBreak do
 
   ### Returns
 
-  * A list of binary strings, in input order.
+  * A list of binary strings, in input order. Each byte that is not valid
+    UTF-8 is a segment of its own and is not passed to `fallback_fn`.
 
   ### Examples
 
@@ -139,23 +153,36 @@ defmodule Unicode.String.DictionaryBreak do
 
   """
   @spec split_with_fallback(String.t(), atom(), (String.t() -> [String.t()])) :: [String.t()]
-  def split_with_fallback("", _locale, _fallback_fn), do: []
+  def split_with_fallback("", _locale, _fallback_fn) do
+    []
+  end
 
   def split_with_fallback(string, locale, fallback_fn) do
+    Validity.flat_map_valid(string, &split_valid_with_fallback(&1, locale, fallback_fn))
+  end
+
+  defp split_valid_with_fallback(string, locale, fallback_fn) do
     # Without a downloaded dictionary there is nothing to segment a script run
     # with, so the whole string goes to the standard rules instead.
     if Dictionary.loaded?(locale) do
-      script_range = script_range_for(locale)
-      {:ok, dict_locale} = Dictionary.dictionary_locale(locale)
-
-      string
-      |> partition_by_script(script_range)
-      |> Enum.flat_map(fn
-        {:dict, segment} -> split_dict_segment(segment, dict_locale, locale)
-        {:other, segment} -> fallback_fn.(segment)
-      end)
+      split_by_script(string, locale, fallback_fn)
     else
       fallback_fn.(string)
+    end
+  end
+
+  defp split_by_script(string, locale, fallback_fn) do
+    case Dictionary.dictionary_locale(locale) do
+      {:ok, dict_locale} ->
+        string
+        |> partition_by_script(script_range_for(locale))
+        |> Enum.flat_map(fn
+          {:dict, segment} -> split_dict_segment(segment, dict_locale, locale)
+          {:other, segment} -> fallback_fn.(segment)
+        end)
+
+      {:error, _no_dictionary} ->
+        fallback_fn.(string)
     end
   end
 
@@ -174,11 +201,25 @@ defmodule Unicode.String.DictionaryBreak do
   end
 
   # Unicode script ranges for dictionary locales.
-  defp script_range_for(:th), do: 0x0E01..0x0E5B
-  defp script_range_for(:lo), do: 0x0E81..0x0EDF
-  defp script_range_for(:km), do: 0x1780..0x17FF
-  defp script_range_for(:my), do: 0x1000..0x109F
-  defp script_range_for(_), do: 0..0
+  defp script_range_for(:th) do
+    0x0E01..0x0E5B
+  end
+
+  defp script_range_for(:lo) do
+    0x0E81..0x0EDF
+  end
+
+  defp script_range_for(:km) do
+    0x1780..0x17FF
+  end
+
+  defp script_range_for(:my) do
+    0x1000..0x109F
+  end
+
+  defp script_range_for(_) do
+    0..0
+  end
 
   # Partition a string into consecutive runs of target-script
   # characters and non-target-script characters.
@@ -188,7 +229,12 @@ defmodule Unicode.String.DictionaryBreak do
     |> Enum.chunk_while(
       {:init, []},
       fn cp, {prev_type, acc} ->
-        type = if cp in script_range, do: :dict, else: :other
+        type =
+          if cp in script_range do
+            :dict
+          else
+            :other
+          end
 
         case prev_type do
           :init ->
@@ -198,7 +244,11 @@ defmodule Unicode.String.DictionaryBreak do
             {:cont, {type, [cp | acc]}}
 
           _ ->
-            segment = acc |> Enum.reverse() |> List.to_string()
+            segment =
+              acc
+              |> Enum.reverse()
+              |> List.to_string()
+
             {:cont, {prev_type, segment}, {type, [cp]}}
         end
       end,
@@ -207,7 +257,11 @@ defmodule Unicode.String.DictionaryBreak do
           {:cont, []}
 
         {type, acc} ->
-          segment = acc |> Enum.reverse() |> List.to_string()
+          segment =
+            acc
+            |> Enum.reverse()
+            |> List.to_string()
+
           {:cont, {type, segment}, []}
       end
     )
@@ -279,7 +333,8 @@ defmodule Unicode.String.DictionaryBreak do
     next_candidates = dictionary_candidates(codepoints, next_pos, range_end, dict_locale)
     longest_prefix = longest_dictionary_prefix(codepoints, next_pos, range_end, dict_locale)
 
-    if next_candidates == [] and (word_len == 0 or longest_prefix < @prefix_combine_threshold) do
+    if Enum.empty?(next_candidates) and
+         (word_len == 0 or longest_prefix < @prefix_combine_threshold) do
       word_len + scan_to_resync(codepoints, next_pos, range_end, dict_locale, locale)
     else
       word_len
@@ -394,8 +449,7 @@ defmodule Unicode.String.DictionaryBreak do
       if word2_end >= range_end do
         true
       else
-        word3_candidates = dictionary_candidates(codepoints, word2_end, range_end, dict_locale)
-        word3_candidates != []
+        match?([_ | _], dictionary_candidates(codepoints, word2_end, range_end, dict_locale))
       end
     end)
   end
@@ -436,14 +490,16 @@ defmodule Unicode.String.DictionaryBreak do
     curr_cp = Enum.at(codepoints, current)
 
     can_end_word?(prev_cp, locale) and can_begin_word?(curr_cp, locale) and
-      dictionary_candidates(codepoints, current, range_end, dict_locale) != []
+      match?([_ | _], dictionary_candidates(codepoints, current, range_end, dict_locale))
   end
 
   # ── Combining mark absorption ───────────────────────────────
 
   # Advance past any combining marks (General Category M) at
   # the given position.
-  defp absorb_marks(_codepoints, pos, range_end) when pos >= range_end, do: pos
+  defp absorb_marks(_codepoints, pos, range_end) when pos >= range_end do
+    pos
+  end
 
   defp absorb_marks(codepoints, pos, range_end) do
     cp = Enum.at(codepoints, pos)
@@ -466,12 +522,14 @@ defmodule Unicode.String.DictionaryBreak do
     next_pos = pos + word_len
 
     # Only absorb a suffix if no dictionary word follows.
-    if dictionary_candidates(codepoints, next_pos, range_end, :th) == [] do
-      next_cp = Enum.at(codepoints, next_pos)
-      prev_cp = Enum.at(codepoints, next_pos - 1)
-      thai_suffix_length(next_cp, prev_cp, word_len)
-    else
-      word_len
+    case dictionary_candidates(codepoints, next_pos, range_end, :th) do
+      [] ->
+        next_cp = Enum.at(codepoints, next_pos)
+        prev_cp = Enum.at(codepoints, next_pos - 1)
+        thai_suffix_length(next_cp, prev_cp, word_len)
+
+      [_ | _] ->
+        word_len
     end
   end
 
@@ -482,13 +540,25 @@ defmodule Unicode.String.DictionaryBreak do
   # PAIYANNOI and MAIYAMOK are absorbed into the preceding word unless
   # they themselves follow another such suffix character.
   defp thai_suffix_length(@thai_paiyannoi, prev_cp, word_len)
-       when prev_cp in [@thai_paiyannoi, @thai_maiyamok],
-       do: word_len
+       when prev_cp in [@thai_paiyannoi, @thai_maiyamok] do
+    word_len
+  end
 
-  defp thai_suffix_length(@thai_paiyannoi, _prev_cp, word_len), do: word_len + 1
-  defp thai_suffix_length(@thai_maiyamok, @thai_maiyamok, word_len), do: word_len
-  defp thai_suffix_length(@thai_maiyamok, _prev_cp, word_len), do: word_len + 1
-  defp thai_suffix_length(_next_cp, _prev_cp, word_len), do: word_len
+  defp thai_suffix_length(@thai_paiyannoi, _prev_cp, word_len) do
+    word_len + 1
+  end
+
+  defp thai_suffix_length(@thai_maiyamok, @thai_maiyamok, word_len) do
+    word_len
+  end
+
+  defp thai_suffix_length(@thai_maiyamok, _prev_cp, word_len) do
+    word_len + 1
+  end
+
+  defp thai_suffix_length(_next_cp, _prev_cp, word_len) do
+    word_len
+  end
 
   # ── Script-specific character set checks ────────────────────
 
@@ -497,13 +567,29 @@ defmodule Unicode.String.DictionaryBreak do
   # in `scan_to_resync/6`. Reaching that operand implies `can_end_word?`
   # returned true, which narrows `locale` to a dictionary locale, so a
   # non-dictionary-locale catch-all clause here is unreachable.
-  defp can_begin_word?(nil, _locale), do: false
-  defp can_begin_word?(cp, :th), do: cp in @thai_begin_word_chars
-  defp can_begin_word?(cp, :lo), do: cp in @lao_begin_word_chars
-  defp can_begin_word?(cp, :km), do: cp in @khmer_begin_word_chars
-  defp can_begin_word?(cp, :my), do: cp in @burmese_begin_word_chars
+  defp can_begin_word?(nil, _locale) do
+    false
+  end
 
-  defp can_end_word?(nil, _locale), do: false
+  defp can_begin_word?(cp, :th) do
+    cp in @thai_begin_word_chars
+  end
+
+  defp can_begin_word?(cp, :lo) do
+    cp in @lao_begin_word_chars
+  end
+
+  defp can_begin_word?(cp, :km) do
+    cp in @khmer_begin_word_chars
+  end
+
+  defp can_begin_word?(cp, :my) do
+    cp in @burmese_begin_word_chars
+  end
+
+  defp can_end_word?(nil, _locale) do
+    false
+  end
 
   defp can_end_word?(cp, :th) do
     cp in 0x0E01..0x0E3A and cp not in @thai_end_word_exclude
@@ -521,7 +607,9 @@ defmodule Unicode.String.DictionaryBreak do
     cp in 0x1000..0x109F
   end
 
-  defp can_end_word?(_cp, _locale), do: false
+  defp can_end_word?(_cp, _locale) do
+    false
+  end
 
   # ── Utility functions ───────────────────────────────────────
 
@@ -567,7 +655,11 @@ defmodule Unicode.String.DictionaryBreak do
   # Convert a list of codepoint-based break positions into
   # string segments.
   defp extract_segments(string, []) do
-    if string == "", do: [], else: [string]
+    if string == "" do
+      []
+    else
+      [string]
+    end
   end
 
   defp extract_segments(string, breaks) do

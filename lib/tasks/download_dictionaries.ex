@@ -18,6 +18,29 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
   @app_name :unicode_string
 
+  @static_certificate_locations [
+    # Debian/Ubuntu/Gentoo etc.
+    "/etc/ssl/certs/ca-certificates.crt",
+
+    # Fedora/RHEL 6
+    "/etc/pki/tls/certs/ca-bundle.crt",
+
+    # OpenSUSE
+    "/etc/ssl/ca-bundle.pem",
+
+    # OpenELEC
+    "/etc/pki/tls/cacert.pem",
+
+    # CentOS/RHEL 7
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+
+    # Open SSL on MacOS
+    "/usr/local/etc/openssl/cert.pem",
+
+    # MacOS & Alpine Linux
+    "/etc/ssl/cert.pem"
+  ]
+
   @doc false
   def run(_) do
     Application.ensure_all_started(:inets)
@@ -381,29 +404,6 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     end
   end
 
-  @static_certificate_locations [
-    # Debian/Ubuntu/Gentoo etc.
-    "/etc/ssl/certs/ca-certificates.crt",
-
-    # Fedora/RHEL 6
-    "/etc/pki/tls/certs/ca-bundle.crt",
-
-    # OpenSUSE
-    "/etc/ssl/ca-bundle.pem",
-
-    # OpenELEC
-    "/etc/pki/tls/cacert.pem",
-
-    # CentOS/RHEL 7
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-
-    # Open SSL on MacOS
-    "/usr/local/etc/openssl/cert.pem",
-
-    # MacOS & Alpine Linux
-    "/etc/ssl/cert.pem"
-  ]
-
   defp dynamic_certificate_locations do
     [
       # Configured cacertfile
@@ -412,13 +412,18 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
       # Populated if hex package CAStore is configured. `apply/3` is used
       # deliberately: CAStore is an optional dependency, so a direct call
       # would warn at compile time when it is absent.
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      if(Code.ensure_loaded?(CAStore), do: apply(CAStore, :file_path, [])),
+      if Code.ensure_loaded?(CAStore) do
+        # credo:disable-for-next-line Credo.Check.Refactor.Apply
+        apply(CAStore, :file_path, [])
+      end,
 
       # Populated if hex package certifi is configured. `apply/3` is used
       # deliberately for the same reason as CAStore above.
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      if(Code.ensure_loaded?(:certifi), do: apply(:certifi, :cacertfile, []) |> List.to_string())
+      if Code.ensure_loaded?(:certifi) do
+        # credo:disable-for-next-line Credo.Check.Refactor.Apply
+        certificate_file = apply(:certifi, :cacertfile, [])
+        List.to_string(certificate_file)
+      end
     ]
     |> Enum.reject(&is_nil/1)
   end
@@ -575,11 +580,11 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   end
 
   def otp_version do
-    :erlang.system_info(:otp_release) |> List.to_integer()
+    List.to_integer(:erlang.system_info(:otp_release))
   end
 
   def data_path(filename) do
-    priv_dir = :code.priv_dir(@app_name) |> to_string()
+    priv_dir = to_string(:code.priv_dir(@app_name))
     Path.join(priv_dir, ["dictionaries/", filename])
   end
 end

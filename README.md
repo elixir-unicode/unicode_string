@@ -23,7 +23,7 @@ Locale-aware string algorithms from the Unicode standard: case folding, case map
 
 ## Supported Elixir and OTP versions
 
-This library supports **Elixir 1.17 and later** on **OTP 27 and later**.
+This library supports **Elixir 1.17 and later** on **OTP 26 and later**.
 
 ## Installation
 
@@ -32,22 +32,38 @@ The package can be installed by adding `:unicode_string` to your list of depende
 ```elixir
 def deps do
   [
-    {:unicode_string, "~> 2.4"}
+    {:unicode_string, "~> 2.4.3"}
   ]
 end
 ```
 
 Then run `mix deps.get`.
 
-> #### Word Break Dictionary Download {: .info}
+> #### Word break dictionary download {: .info}
 >
-> If you plan to perform word break segmentation on Chinese, Japanese, Lao,
-> Burmese, Thai or Khmer languages you will need to download the word break dictionaries
-> by running `mix unicode.string.download.dictionaries`.
+> If you plan to perform word break segmentation on Chinese, Japanese, Lao, Burmese, Thai or Khmer languages you will need to download the word break dictionaries by running `mix unicode.string.download.dictionaries`.
+
+## Quick start
+
+```elixir
+iex> Unicode.String.split("Hello there. How are you?", break: :sentence)
+["Hello there. ", "How are you?"]
+
+iex> Unicode.String.split("Hello there.", break: :word, trim: true)
+["Hello", "there", "."]
+
+iex> Unicode.String.upcase("istanbul", locale: :tr)
+"İSTANBUL"
+
+iex> Unicode.String.equals_ignoring_case?("Straße", "STRASSE")
+true
+```
+
+A locale is given as an atom, a string or a `Localize.LanguageTag`. When the optional [Localize](https://hex.pm/packages/localize) library is installed it validates the locale, and segmentation follows the CLDR locale the request names even when the application's configured locales do not include it.
 
 ## Casing
 
-### Case Folding
+### Case folding
 
 The [Unicode Case Folding](https://www.unicode.org/versions/Unicode15.0.0/ch03.pdf) algorithm defines how to perform case folding. This allows comparison of strings in a case-insensitive fashion. It does not define the means to compare ignoring diacritical marks (accents). Some examples follow, for details see:
 
@@ -58,7 +74,6 @@ The [Unicode Case Folding](https://www.unicode.org/versions/Unicode15.0.0/ch03.p
 > #### Note {: .info}
 >
 > Although the folding algorithm commonly downcases characters, folding is not a general purpose downcasing process. It exists only to facilitate case insensitive string comparison.
-
 
 ```elixir
 iex> Unicode.String.equals_ignoring_case? "ABC", "abc"
@@ -71,7 +86,7 @@ iex> Unicode.String.equals_ignoring_case? "grüßen", "grussen"
 false
 ```
 
-### Case Mapping
+### Case mapping
 
 The [Unicode Case Mapping](https://www.unicode.org/versions/Unicode15.0.0/ch03.pdf) algorithm defines the process and data to transform text into upper case, lower case or title case. Since most languages are not bicameral, characters which have no case mapping remain unchanged.
 
@@ -227,11 +242,11 @@ For Chinese and Japanese, the standard [UAX #29](https://unicode.org/reports/tr2
 
 #### Mixed-script text
 
-When text contains a mix of dictionary-script characters and other scripts (e.g., a Khmer sentence with embedded Latin words), the `split_with_fallback/3` function partitions the text into same-script runs. Dictionary breaking is applied to the target-script ranges, and a fallback function (typically the standard UAX #29 word breaker) handles the rest. The results are concatenated to produce a single segmentation covering the full string.
+When text contains a mix of dictionary-script characters and other scripts (e.g., a Khmer sentence with embedded Latin words), the `Unicode.String.DictionaryBreak.split_with_fallback/3` function partitions the text into same-script runs. Dictionary breaking is applied to the target-script ranges, and a fallback function (typically the standard UAX #29 word breaker) handles the rest. The results are concatenated to produce a single segmentation covering the full string.
 
 See the [Conformance guide](https://hexdocs.pm/unicode_string/conformance.html) for details on conformance with the UAX #29 break algorithm and differences between this implementation and ICU.
 
-## Segment Streaming
+## Segment streaming
 
 Segmentation can also be streamed using `Unicode.String.stream/2`. For large strings this may improve memory usage since the intermediate segments will be garbage collected when they fall out of scope.
 
@@ -275,5 +290,5 @@ The full API documentation is on [HexDocs](https://hexdocs.pm/unicode_string).
 
 ## License
 
-Unicode String is released under the Apache License 2.0. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.3/LICENSE.md).
+Unicode String is released under the Apache License 2.0, and redistributes Unicode data under the Unicode License v3. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.3/LICENSE.md).
 

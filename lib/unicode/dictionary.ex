@@ -59,6 +59,11 @@ defmodule Unicode.String.Dictionary do
     :"yue-Hans"
   ]
 
+  @typedoc "A locale with a word break dictionary, as returned by `known_dictionary_locales/0`."
+  @type dictionary_locale :: unquote(Enum.reduce(@dictionary_locales, &{:|, [], [&1, &2]}))
+
+  @comment_marker ["#", " #", "  #", "\uFEFF #"]
+
   @doc """
   Returns the locales that have a dictionary supporting word breaking.
 
@@ -76,6 +81,7 @@ defmodule Unicode.String.Dictionary do
       true
 
   """
+  @spec known_dictionary_locales() :: [dictionary_locale(), ...]
   def known_dictionary_locales do
     @dictionary_locales
   end
@@ -97,7 +103,9 @@ defmodule Unicode.String.Dictionary do
           {:ok, dictionary}
 
         _other ->
-          message = "No dictionary for #{locale} found. Have you run `mix download.dictionaries`?"
+          message =
+            "No dictionary for #{locale} found. Have you run `mix unicode.string.download.dictionaries`?"
+
           Logger.debug(message)
           {:error, message}
       end
@@ -205,9 +213,12 @@ defmodule Unicode.String.Dictionary do
   @doc false
   def has_key(string, locale) do
     with {:ok, locale} <- dictionary_locale(locale) do
-      case :persistent_term.get({@app_name, locale}, nil) do
-        nil -> false
-        dictionary -> Trie.has_key(string, dictionary)
+      dictionary = :persistent_term.get({@app_name, locale}, nil)
+
+      if is_nil(dictionary) do
+        false
+      else
+        Trie.has_key(string, dictionary)
       end
     end
   end
@@ -215,29 +226,51 @@ defmodule Unicode.String.Dictionary do
   @doc false
   def find_prefix(string, locale) do
     with {:ok, locale} <- dictionary_locale(locale) do
-      case :persistent_term.get({@app_name, locale}, nil) do
-        nil -> :error
-        dictionary -> Trie.find_prefix(string, dictionary)
+      dictionary = :persistent_term.get({@app_name, locale}, nil)
+
+      if is_nil(dictionary) do
+        :error
+      else
+        Trie.find_prefix(string, dictionary)
       end
     end
   end
 
   @doc false
   @dialyzer {:nowarn_function, load_dictionary: 1}
-  defp load_dictionary(:zh), do: load_dictionary(:zh, "chinese_japanese.txt")
-  defp load_dictionary(:ja), do: load_dictionary(:zh)
-  defp load_dictionary(:lo), do: load_dictionary(:lo, "lao.txt")
-  defp load_dictionary(:th), do: load_dictionary(:th, "thai.txt")
-  defp load_dictionary(:my), do: load_dictionary(:my, "burmese.txt")
-  defp load_dictionary(:km), do: load_dictionary(:km, "khmer.txt")
+  defp load_dictionary(:zh) do
+    load_dictionary(:zh, "chinese_japanese.txt")
+  end
 
-  @comment_marker ["#", " #", "  #", "\uFEFF #"]
+  defp load_dictionary(:ja) do
+    load_dictionary(:zh)
+  end
+
+  defp load_dictionary(:lo) do
+    load_dictionary(:lo, "lao.txt")
+  end
+
+  defp load_dictionary(:th) do
+    load_dictionary(:th, "thai.txt")
+  end
+
+  defp load_dictionary(:my) do
+    load_dictionary(:my, "burmese.txt")
+  end
+
+  defp load_dictionary(:km) do
+    load_dictionary(:km, "khmer.txt")
+  end
 
   defp load_dictionary(locale, file_name) do
     require Logger
 
     with {:ok, contents} <- read_dictionary(file_name) do
-      trie = contents |> dictionary_entries() |> Trie.new()
+      trie =
+        contents
+        |> dictionary_entries()
+        |> Trie.new()
+
       :ok = :persistent_term.put({@app_name, locale}, trie)
       trie = :persistent_term.get({@app_name, locale})
 
@@ -265,7 +298,7 @@ defmodule Unicode.String.Dictionary do
   # Unicode rules - so the read returns an error rather than raising.
 
   defp read_dictionary(file_name) do
-    priv_dir = :code.priv_dir(@app_name) |> to_string
+    priv_dir = to_string(:code.priv_dir(@app_name))
     path = Path.join(priv_dir, [@dictionary_dir, file_name])
 
     case File.read(path) do
@@ -278,18 +311,55 @@ defmodule Unicode.String.Dictionary do
   end
 
   @doc false
-  def dictionary_locale(:zh), do: {:ok, :zh}
-  def dictionary_locale(:"zh-Hant"), do: {:ok, :zh}
-  def dictionary_locale(:"zh-Hant-HK"), do: {:ok, :zh}
-  def dictionary_locale(:yue), do: {:ok, :zh}
-  def dictionary_locale(:"yue-Hant"), do: {:ok, :zh}
-  def dictionary_locale(:"yue-Hans"), do: {:ok, :zh}
+  def dictionary_locale(:zh) do
+    {:ok, :zh}
+  end
 
-  def dictionary_locale(:lo), do: {:ok, :lo}
-  def dictionary_locale(:my), do: {:ok, :my}
-  def dictionary_locale(:th), do: {:ok, :th}
-  def dictionary_locale(:km), do: {:ok, :km}
-  def dictionary_locale(:ja), do: {:ok, :zh}
-  def dictionary_locale(%{language: language}), do: dictionary_locale(language)
-  def dictionary_locale(language), do: {:error, "No dictionary for #{inspect(language)} found."}
+  def dictionary_locale(:"zh-Hant") do
+    {:ok, :zh}
+  end
+
+  def dictionary_locale(:"zh-Hant-HK") do
+    {:ok, :zh}
+  end
+
+  def dictionary_locale(:yue) do
+    {:ok, :zh}
+  end
+
+  def dictionary_locale(:"yue-Hant") do
+    {:ok, :zh}
+  end
+
+  def dictionary_locale(:"yue-Hans") do
+    {:ok, :zh}
+  end
+
+  def dictionary_locale(:lo) do
+    {:ok, :lo}
+  end
+
+  def dictionary_locale(:my) do
+    {:ok, :my}
+  end
+
+  def dictionary_locale(:th) do
+    {:ok, :th}
+  end
+
+  def dictionary_locale(:km) do
+    {:ok, :km}
+  end
+
+  def dictionary_locale(:ja) do
+    {:ok, :zh}
+  end
+
+  def dictionary_locale(%{language: language}) do
+    dictionary_locale(language)
+  end
+
+  def dictionary_locale(language) do
+    {:error, "No dictionary for #{inspect(language)} found."}
+  end
 end

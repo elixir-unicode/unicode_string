@@ -50,8 +50,12 @@ defmodule Unicode.String.Case.Mapping do
       iex> Unicode.String.Case.Mapping.titlecase("ijsselmeer", :nl)
       "IJsselmeer"
 
+      iex> Unicode.String.Case.Mapping.titlecase("")
+      ""
+
   """
 
+  alias Unicode.String.Validity
   alias Unicode.Utils
 
   @sigma 0x03A3
@@ -84,6 +88,50 @@ defmodule Unicode.String.Case.Mapping do
   @more_above_regex Regex.compile!(@more_above, "u")
   @before_dot_regex Regex.compile!(@before_dot, "u")
   @after_i_regex Regex.compile!(@after_i, "u")
+
+  # `SpecialCasing.txt` leaves a mapping field blank when the character is
+  # *removed* in that context, which the parsed data reports as `nil`. A `nil`
+  # on a `:special` entry is therefore a mapping to the empty string, not an
+  # absent mapping. Three entries rely on this: the combining dot above is
+  # dropped when lower casing after a Turkish or Azeri `I`, and when upper or
+  # title casing after a Lithuanian soft-dotted letter.
+  mapping = fn
+    nil, %{type: :special} -> ~c""
+    nil, _casing -> nil
+    mapping, _casing -> mapping
+  end
+
+  # `?I` and `?J` are the ASCII characters with language-specific mappings, so
+  # they are excluded from the ASCII fast path of `casing/6` and handled by the
+  # mapping table instead.
+  cased_ascii = [?i, ?I, ?j, ?J]
+
+  fields = [{:upcase, :upper}, {:downcase, :lower}, {:titlecase, :title}]
+
+  in_scope = fn codepoint, replacement ->
+    replacement && replacement != codepoint &&
+      (codepoint in cased_ascii or codepoint > ?~)
+  end
+
+  # Only a rule that reads the text around the character needs a function clause
+  # of its own; there are nine of those. The rest are a plain substitution keyed
+  # by casing, language and code point, so they go in one map rather than one
+  # clause each. As clauses they were 4,776 of them and took 47 seconds to
+  # compile, which was the whole cost of building this library.
+  #
+  # Sigma is excluded for `:downcase`: it is the one code point with both a
+  # contextual and an uncontextual rule for `:any`, and its uncontextual case is
+  # handled by a clause of its own further down.
+  @simple_mappings (for entry <- Utils.casing_in_order(),
+                        is_nil(entry.context),
+                        {casing, field} <- fields,
+                        replacement = mapping.(Map.fetch!(entry, field), entry),
+                        in_scope.(entry.codepoint, replacement),
+                        not (casing == :downcase and entry.codepoint == @sigma),
+                        into: %{} do
+                      {{casing, entry.language, entry.codepoint},
+                       :unicode.characters_to_binary(replacement)}
+                    end)
 
   utf8_bytes_for_codepoint = fn codepoint ->
     byte_size(<<codepoint::utf8>>)
@@ -324,6 +372,7 @@ defmodule Unicode.String.Case.Mapping do
       "DİYARBAKIR"
 
   """
+  @spec upcase(String.t(), atom()) :: String.t()
   def upcase(string, language \\ :any)
 
   def upcase(string, :el) do
@@ -331,7 +380,7 @@ defmodule Unicode.String.Case.Mapping do
   end
 
   def upcase(string, language) when is_atom(language) do
-    casing(string, string, :upcase, language, 0, [])
+    Validity.map_valid(string, &casing(&1, &1, :upcase, language, 0, []))
   end
 
   @doc """
@@ -358,10 +407,11 @@ defmodule Unicode.String.Case.Mapping do
       "ὀδυσσεύς"
 
   """
+  @spec downcase(String.t(), atom()) :: String.t()
   def downcase(string, language \\ :any)
 
   def downcase(string, language) when is_atom(language) do
-    casing(string, string, :downcase, language, 0, [])
+    Validity.map_valid(string, &casing(&1, &1, :downcase, language, 0, []))
   end
 
   @doc """
@@ -389,16 +439,26 @@ defmodule Unicode.String.Case.Mapping do
       "IJsselmeer"
 
   """
+  @spec titlecase(String.t(), atom()) :: String.t()
   def titlecase(string, language \\ :any)
+
+  def titlecase("", _language) do
+    ""
+  end
 
   def titlecase(<<i::size(8), j::size(8), rest::binary>>, :nl)
       when i in [?i, ?I] and j in [?j, ?J] do
-    "IJ" <> casing(rest, rest, :downcase, :any, 0, [])
+    "IJ" <> downcase(rest, :any)
   end
 
   def titlecase(<<first::utf8, rest::binary>>, language) when is_atom(language) do
     casing(<<first::utf8>>, <<first::utf8>>, :titlecase, language, 0, []) <>
       downcase(rest, language)
+  end
+
+  # A first byte that is not valid UTF-8 has no case and is kept as it is.
+  def titlecase(<<byte, rest::binary>>, language) when is_atom(language) do
+    <<byte>> <> downcase(rest, language)
   end
 
   # These next four function clauses optimze for ASCII characters.
@@ -442,49 +502,6 @@ defmodule Unicode.String.Case.Mapping do
   end
 
   # Generate the mapping functions
-
-  # `SpecialCasing.txt` leaves a mapping field blank when the character is
-  # *removed* in that context, which the parsed data reports as `nil`. A `nil`
-  # on a `:special` entry is therefore a mapping to the empty string, not an
-  # absent mapping. Three entries rely on this: the combining dot above is
-  # dropped when lower casing after a Turkish or Azeri `I`, and when upper or
-  # title casing after a Lithuanian soft-dotted letter.
-  mapping = fn
-    nil, %{type: :special} -> ~c""
-    nil, _casing -> nil
-    mapping, _casing -> mapping
-  end
-
-  # `?I` and `?J` are the ASCII characters with language-specific mappings, so
-  # they are excluded from the ASCII fast path above and handled here instead.
-  cased_ascii = [?i, ?I, ?j, ?J]
-
-  fields = [{:upcase, :upper}, {:downcase, :lower}, {:titlecase, :title}]
-
-  in_scope = fn codepoint, replacement ->
-    replacement && replacement != codepoint &&
-      (codepoint in cased_ascii or codepoint > ?~)
-  end
-
-  # Only a rule that reads the text around the character needs a function clause
-  # of its own; there are nine of those. The rest are a plain substitution keyed
-  # by casing, language and code point, so they go in one map rather than one
-  # clause each. As clauses they were 4,776 of them and took 47 seconds to
-  # compile, which was the whole cost of building this library.
-  #
-  # Sigma is excluded for `:downcase`: it is the one code point with both a
-  # contextual and an uncontextual rule for `:any`, and its uncontextual case is
-  # handled by a clause of its own further down.
-  @simple_mappings (for entry <- Utils.casing_in_order(),
-                        is_nil(entry.context),
-                        {casing, field} <- fields,
-                        replacement = mapping.(Map.fetch!(entry, field), entry),
-                        in_scope.(entry.codepoint, replacement),
-                        not (casing == :downcase and entry.codepoint == @sigma),
-                        into: %{} do
-                      {{casing, entry.language, entry.codepoint},
-                       :unicode.characters_to_binary(replacement)}
-                    end)
 
   for entry <- Utils.casing_in_order(),
       entry.context,

@@ -103,9 +103,18 @@ defmodule Unicode.String.Break.Tailoring do
       :sterm
 
   """
-  def classify(:el, 0x003B), do: :sterm
-  def classify(:el, 0x037E), do: :sterm
-  def classify(_locale, codepoint), do: SentenceBreak.sentence_break(codepoint)
+  @spec classify(atom(), non_neg_integer()) :: atom()
+  def classify(:el, 0x003B) do
+    :sterm
+  end
+
+  def classify(:el, 0x037E) do
+    :sterm
+  end
+
+  def classify(_locale, codepoint) do
+    SentenceBreak.sentence_break(codepoint)
+  end
 
   @doc """
   Rewrites a locale's tailored characters to standard characters carrying the
@@ -151,6 +160,7 @@ defmodule Unicode.String.Break.Tailoring do
       "一あ"
 
   """
+  @spec tailor(String.t(), atom(), atom()) :: String.t()
   def tailor(string, locale, break_type) do
     case @tailoring do
       %{^break_type => %{^locale => substitutions}} ->
@@ -202,12 +212,21 @@ defmodule Unicode.String.Break.Tailoring do
       false
 
   """
-  def suppressed?(_segment, _locale, suppressions) when suppressions == %MapSet{}, do: false
-
+  @spec suppressed?(String.t(), atom(), MapSet.t(String.t())) :: boolean()
   def suppressed?(segment, locale, suppressions) do
+    if Enum.empty?(suppressions) do
+      false
+    else
+      suppressed_segment?(segment, locale, suppressions)
+    end
+  end
+
+  defp suppressed_segment?(segment, locale, suppressions) do
     case :unicode.characters_to_list(segment) do
       codepoints when is_list(codepoints) ->
-        codepoints |> Enum.reverse() |> suppressed_tail?(locale, suppressions)
+        codepoints
+        |> Enum.reverse()
+        |> suppressed_tail?(locale, suppressions)
 
       _not_valid_utf8 ->
         false
@@ -235,7 +254,9 @@ defmodule Unicode.String.Break.Tailoring do
     word != "" and MapSet.member?(suppressions, String.downcase(word))
   end
 
-  defp drop_tail([], _locale), do: []
+  defp drop_tail([], _locale) do
+    []
+  end
 
   defp drop_tail([codepoint | rest] = all, locale) do
     if classify(locale, codepoint) in @tail_classes do

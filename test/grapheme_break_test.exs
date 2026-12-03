@@ -3,11 +3,13 @@ defmodule Unicode.String.GraphemeBreakTest do
 
   alias Unicode.String
 
-  defp graphemes(string), do: String.split(string, break: :grapheme)
+  defp graphemes(string) do
+    String.split(string, break: :grapheme)
+  end
 
   describe "grapheme cluster breaking via the public API" do
     test "GB1/GB2: empty and single character" do
-      assert graphemes("") == []
+      assert [] = graphemes("")
       assert graphemes("a") == ["a"]
     end
 
@@ -91,7 +93,7 @@ defmodule Unicode.String.GraphemeBreakTest do
     test "splitter/2 is lazy and matches split/2" do
       string = "a👨‍👩‍👧🇺🇸b"
 
-      assert string |> String.splitter(break: :grapheme) |> Enum.to_list() ==
+      assert Enum.to_list(String.splitter(string, break: :grapheme)) ==
                graphemes(string)
     end
   end

@@ -63,17 +63,22 @@ defmodule Unicode.String.MixProject do
   defp package do
     [
       maintainers: ["Kip Cole"],
-      licenses: ["Apache-2.0"],
+      licenses: ["Apache-2.0", "Unicode-3.0"],
       logo: "logo.png",
       links: links(),
       files: [
         "lib",
         # Listed individually rather than as "priv" so that a locally built
-        # `priv/*.so` from the opt-in ICU NIF is never packaged. The NIF is
-        # compiled by the consumer when they ask for it.
-        "priv/dictionaries",
+        # `priv/*.so` from the opt-in ICU NIF, and locally downloaded
+        # dictionaries, are never packaged. The NIF is compiled by the consumer
+        # when they ask for it, and the dictionaries are downloaded by them.
+        "priv/dictionaries/.gitkeep",
         "priv/segments",
         "priv/pri555",
+        # The opt-in ICU NIF is built by the consumer, so its source and
+        # Makefile ship; the object file and `env.mk` are build products.
+        "c_src/Makefile",
+        "c_src/unicode_string_nif.c",
         "logo.png",
         "mix.exs",
         "README*",
@@ -96,7 +101,6 @@ defmodule Unicode.String.MixProject do
       {:unicode, "~> 2.2"},
       {:trie, "~> 2.0"},
       {:localize, "~> 1.12", optional: true},
-      {:jason, "~> 1.0", optional: true},
       {:sweet_xml, "~> 0.7", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false, optional: true},
       {:dialyxir, "~> 1.0", only: [:dev, :test], runtime: false},
@@ -193,7 +197,8 @@ defmodule Unicode.String.MixProject do
         Unicode.String.Break.Word
       ],
       Internals: [
-        Unicode.String.ExtendedPictographic
+        Unicode.String.ExtendedPictographic,
+        Unicode.String.Validity
       ],
       "Mix Tasks": [
         Mix.Tasks.Unicode.String.Download.Dictionaries
@@ -201,7 +206,15 @@ defmodule Unicode.String.MixProject do
     ]
   end
 
-  defp elixirc_paths(:test), do: ["lib", "mix", "src", "test"]
-  defp elixirc_paths(:dev), do: ["lib", "mix", "src", "bench"]
-  defp elixirc_paths(_), do: ["lib", "src"]
+  defp elixirc_paths(:test) do
+    ["lib", "mix", "src", "test"]
+  end
+
+  defp elixirc_paths(:dev) do
+    ["lib", "mix", "src", "bench"]
+  end
+
+  defp elixirc_paths(_) do
+    ["lib", "src"]
+  end
 end

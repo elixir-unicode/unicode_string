@@ -88,7 +88,9 @@ defmodule Unicode.String.Nif do
   end
 
   @doc false
-  def nif_available?, do: :erlang.nif_error(:nif_not_loaded)
+  def nif_available? do
+    :erlang.nif_error(:nif_not_loaded)
+  end
 
   @doc """
   Splits `string` using the ICU break iterator.
@@ -129,10 +131,14 @@ defmodule Unicode.String.Nif do
     ErlangError -> {:error, :unavailable}
   end
 
-  def split(_string, _break, _locale), do: {:error, :unavailable}
+  def split(_string, _break, _locale) do
+    {:error, :unavailable}
+  end
 
   @doc false
-  def do_split(_string, _type, _locale), do: :erlang.nif_error(:nif_not_loaded)
+  def do_split(_string, _type, _locale) do
+    :erlang.nif_error(:nif_not_loaded)
+  end
 
   # Benchmark support. `benchmark_prepare/3` converts the text to UTF-16 and
   # builds an iterator once; `benchmark_run/2` then performs whole segmentation
@@ -143,11 +149,17 @@ defmodule Unicode.String.Nif do
   # anything, since they return a byte count rather than the segments.
 
   @doc false
-  def benchmark_prepare(_string, _type, _locale), do: :erlang.nif_error(:nif_not_loaded)
+  def benchmark_prepare(_string, _type, _locale) do
+    :erlang.nif_error(:nif_not_loaded)
+  end
 
   @doc false
-  def benchmark_run(_prepared, _iterations), do: :erlang.nif_error(:nif_not_loaded)
+  def benchmark_run(_prepared, _iterations) do
+    :erlang.nif_error(:nif_not_loaded)
+  end
 
   @doc false
-  def break_type(break) when break in @break_names, do: Map.fetch!(@break_types, break)
+  def break_type(break) when break in @break_names do
+    Map.fetch!(@break_types, break)
+  end
 end

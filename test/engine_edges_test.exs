@@ -25,17 +25,17 @@ defmodule Unicode.String.EngineEdgesTest do
 
   describe "empty and single-segment inputs" do
     test "line" do
-      assert Dfa.Line.next("", :ja) == nil
-      assert Dfa.Line.split("", :ja) == []
-      assert Dfa.Line.splitter("", :ja) |> Enum.to_list() == []
+      assert is_nil(Dfa.Line.next("", :ja))
+      assert [] = Dfa.Line.split("", :ja)
+      assert [] = Enum.to_list(Dfa.Line.splitter("", :ja))
       assert Dfa.Line.break?("", "x", :ja)
       assert Dfa.Line.break?("x", "", :ja)
     end
 
     test "sentence" do
-      assert Dfa.Sentence.next("", :en, @suppressions) == nil
-      assert Dfa.Sentence.split("", :en, @suppressions) == []
-      assert Dfa.Sentence.splitter("", :en, @suppressions) |> Enum.to_list() == []
+      assert is_nil(Dfa.Sentence.next("", :en, @suppressions))
+      assert [] = Dfa.Sentence.split("", :en, @suppressions)
+      assert [] = Enum.to_list(Dfa.Sentence.splitter("", :en, @suppressions))
       assert Dfa.Sentence.break?("", "x", :en, @suppressions)
       assert Dfa.Sentence.break?("x", "", :en, @suppressions)
     end
@@ -73,10 +73,10 @@ defmodule Unicode.String.EngineEdgesTest do
           options = [break: unquote(break), locale: :en, trim: trim]
 
           assert Unicode.String.split(text, options) ==
-                   text |> Unicode.String.stream(options) |> Enum.to_list()
+                   Enum.to_list(Unicode.String.stream(text, options))
 
           assert Unicode.String.split(text, options) ==
-                   text |> Unicode.String.splitter(options) |> Enum.to_list()
+                   Enum.to_list(Unicode.String.splitter(text, options))
         end
       end
     end
@@ -84,13 +84,13 @@ defmodule Unicode.String.EngineEdgesTest do
 
   describe "the dispatch layer" do
     test "splitter falls through to the generic clause for word and grapheme" do
-      assert Break.splitter("ab cd", :root, :word, []) |> Enum.to_list() == ["ab", " ", "cd"]
-      assert Break.splitter("ab", :root, :grapheme, []) |> Enum.to_list() == ["a", "b"]
+      assert Enum.to_list(Break.splitter("ab cd", :root, :word, [])) == ["ab", " ", "cd"]
+      assert Enum.to_list(Break.splitter("ab", :root, :grapheme, [])) == ["a", "b"]
     end
 
     test "trim drops whitespace-only segments on the line and sentence paths" do
-      assert Break.splitter("a b", :root, :line, trim: true) |> Enum.to_list() == ["a ", "b"]
-      assert "x. y." |> Unicode.String.split(break: :sentence, locale: :en, trim: true) != []
+      assert Enum.to_list(Break.splitter("a b", :root, :line, trim: true)) == ["a ", "b"]
+      assert [_ | _] = Unicode.String.split("x. y.", break: :sentence, locale: :en, trim: true)
     end
   end
 end

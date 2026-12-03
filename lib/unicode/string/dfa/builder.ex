@@ -26,7 +26,7 @@ defmodule Unicode.String.Dfa.Builder do
     transitions = read_transitions(type, symbols, states)
 
     %{
-      symbol_names: Enum.map(symbols, & &1.name) |> List.to_tuple(),
+      symbol_names: List.to_tuple(Enum.map(symbols, & &1.name)),
       symbol_ranges: symbol_ranges(symbols),
       eot_symbol: string_symbol(symbols, "eot"),
       states: state_table(states),
@@ -34,12 +34,15 @@ defmodule Unicode.String.Dfa.Builder do
       transitions: transitions,
       state_count: length(states),
       symbol_count: length(symbols),
-      dictionary_symbols: symbols |> Enum.filter(& &1.non_dictionary) |> Enum.map(& &1.index)
+      dictionary_symbols:
+        symbols
+        |> Enum.filter(& &1.non_dictionary)
+        |> Enum.map(& &1.index)
     }
   end
 
   defp path(type, part) do
-    Path.join([:code.priv_dir(:unicode_string) |> to_string(), @data_dir, "#{type}#{part}.txt"])
+    Path.join([to_string(:code.priv_dir(:unicode_string)), @data_dir, "#{type}#{part}.txt"])
   end
 
   defp lines(file) do
@@ -67,7 +70,7 @@ defmodule Unicode.String.Dfa.Builder do
         name: name,
         ranges: ranges,
         strings: strings,
-        non_dictionary: List.first(rest) |> blank_to_nil()
+        non_dictionary: blank_to_nil(List.first(rest))
       }
     end)
   end
@@ -113,9 +116,12 @@ defmodule Unicode.String.Dfa.Builder do
   end
 
   defp string_symbol(symbols, string) do
-    case Enum.find(symbols, fn symbol -> string in symbol.strings end) do
-      nil -> nil
-      symbol -> symbol.index
+    symbol = Enum.find(symbols, fn symbol -> string in symbol.strings end)
+
+    if is_nil(symbol) do
+      nil
+    else
+      symbol.index
     end
   end
 
@@ -128,8 +134,16 @@ defmodule Unicode.String.Dfa.Builder do
     |> Enum.with_index()
     |> Enum.map(fn {fields, index} ->
       [name, accepting | rest] = fields
-      lookahead = rest |> Enum.at(0) |> blank_to_nil()
-      break_type = rest |> Enum.at(1) |> blank_to_nil()
+
+      lookahead =
+        rest
+        |> Enum.at(0)
+        |> blank_to_nil()
+
+      break_type =
+        rest
+        |> Enum.at(1)
+        |> blank_to_nil()
 
       %{
         index: index,
@@ -161,19 +175,39 @@ defmodule Unicode.String.Dfa.Builder do
           name -> {:lookahead, Map.fetch!(lookaheads, name)}
         end
 
-      lookahead = if state.lookahead, do: Map.fetch!(lookaheads, state.lookahead)
+      lookahead =
+        if state.lookahead do
+          Map.fetch!(lookaheads, state.lookahead)
+        end
 
       {accepting, lookahead, break_type(state.break_type)}
     end)
     |> List.to_tuple()
   end
 
-  defp break_type(nil), do: nil
-  defp break_type("Mandatory"), do: :mandatory
-  defp break_type("Letter"), do: :letter
-  defp break_type("Number"), do: :number
-  defp break_type("Nonterminated"), do: :nonterminated
-  defp break_type(other), do: String.to_atom(String.downcase(other))
+  defp break_type(nil) do
+    nil
+  end
+
+  defp break_type("Mandatory") do
+    :mandatory
+  end
+
+  defp break_type("Letter") do
+    :letter
+  end
+
+  defp break_type("Number") do
+    :number
+  end
+
+  defp break_type("Nonterminated") do
+    :nonterminated
+  end
+
+  defp break_type(other) do
+    String.to_atom(String.downcase(other))
+  end
 
   # ---- transitions --------------------------------------------------------
 
@@ -227,13 +261,18 @@ defmodule Unicode.String.Dfa.Builder do
   end
 
   defp breaks_after_first?(data, first, second) do
-    with next_state when is_integer(next_state) <-
-           transition(data, data.start_state, symbol_for(data, first)),
-         {:yes, _lookahead, _break_type} <- elem(data.states, next_state) do
-      transition(data, next_state, symbol_for(data, second)) == nil
-    else
-      _other -> false
-    end
+    next_state = transition(data, data.start_state, symbol_for(data, first))
+
+    accepting_without_lookahead?(data, next_state) and
+      is_nil(transition(data, next_state, symbol_for(data, second)))
+  end
+
+  defp accepting_without_lookahead?(data, state) when is_integer(state) do
+    match?({:yes, _lookahead, _break_type}, elem(data.states, state))
+  end
+
+  defp accepting_without_lookahead?(_data, _state) do
+    false
   end
 
   defp symbol_for(data, codepoint) do
@@ -247,21 +286,33 @@ defmodule Unicode.String.Dfa.Builder do
     data.states
     |> Tuple.to_list()
     |> Enum.any?(fn {accepting, lookahead, _break_type} ->
-      lookahead != nil or match?({:lookahead, _}, accepting)
+      not is_nil(lookahead) or match?({:lookahead, _}, accepting)
     end)
   end
 
-  defp transition(_data, _state, nil), do: nil
+  defp transition(_data, _state, nil) do
+    nil
+  end
 
   defp transition(data, state, symbol) do
-    data.transitions |> elem(state) |> elem(symbol)
+    data.transitions
+    |> elem(state)
+    |> elem(symbol)
   end
 
   defp index_of(states, name) do
     Enum.find(states, fn state -> state.name == name end).index
   end
 
-  defp blank_to_nil(nil), do: nil
-  defp blank_to_nil(""), do: nil
-  defp blank_to_nil(value), do: value
+  defp blank_to_nil(nil) do
+    nil
+  end
+
+  defp blank_to_nil("") do
+    nil
+  end
+
+  defp blank_to_nil(value) do
+    value
+  end
 end

@@ -6,7 +6,19 @@ This is the changelog for Unicode String v2.4.3 released on November 30th, 2026.
 
 ### Changes
 
-* Requires `localize ~> 1.12` when Localize is present, and resolves the `:locale` option by the `Localize.LanguageTag`'s `:resolved_locale_id`, so the segmentation rules are those of the locale asked for even when the application's `:supported_locales` do not include it.
+* Requires `localize ~> 1.12` when Localize is present, and resolves the `:locale` option through `Localize.Locale.fallback_chain/2` from the validated tag's `:resolved_locale_id`, so the rules are those of the locale asked for even when the application's `:supported_locales` do not include it.
+
+* Removes the optional `jason` dependency, which no code used.
+
+### Bug Fixes
+
+* Invalid UTF-8 is passed through rather than raising, as Elixir's `String` does: segmentation returns each invalid byte as a segment of its own, casing and folding leave it unchanged, and `word_like?/1` does not count it as alphanumeric.
+
+* `Unicode.String.DictionaryBreak.split/2` returns the string as one segment for a locale with no dictionary rather than raising `MatchError`, and `Unicode.String.Case.Mapping.titlecase/2` returns `""` for an empty string rather than raising `FunctionClauseError`.
+
+* The log message for a missing dictionary names the `mix unicode.string.download.dictionaries` task.
+
+* The package ships `c_src`, so an application that opts in to the ICU NIF can build it, and never packages locally downloaded dictionaries. `LICENSE.md` carries the Unicode License v3 for the CLDR and PRI #555 data the package redistributes.
 
 ## Unicode String v2.4.2
 
