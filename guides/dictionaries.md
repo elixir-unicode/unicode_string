@@ -37,7 +37,7 @@ Run the task from your project's root:
 mix unicode.string.download.dictionaries
 ```
 
-It fetches the five files from the ICU repository on GitHub, so it needs network access. It can run straight after `mix deps.get`, since it compiles the dependencies it needs. Each dictionary is parsed the first time it is used and kept in `:persistent_term`:
+It fetches the five files from the ICU repository on GitHub at a pinned ICU release, so every download gives the same files and needs network access. It can run straight after `mix deps.get`, since it compiles the dependencies it needs. If any file cannot be downloaded it exits with a non-zero status naming each one, so a build step stops rather than carrying on without them. `mix help unicode.string.download.dictionaries` lists the environment variables for timeouts, proxies and certificate checks. Each dictionary is parsed the first time it is used and kept in `:persistent_term`:
 
 | Dictionary | Memory Mb |
 |---|---|

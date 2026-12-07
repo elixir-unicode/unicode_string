@@ -1,18 +1,17 @@
 defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
-  @moduledoc """
-  Downloads the ICU (Unicode) dictionaries supporting word breaks
-  for Chinese, Japanese, Thai, Burmese and Laotion languages.
-
-  """
-
   use Mix.Task
   require Logger
 
-  @shortdoc "Download Unicode ICU Word Break Dictionaries"
+  # The ICU release the dictionaries are fetched from. Pinned so that every
+  # download gives the same files; the dictionaries last changed in ICU 74.
+  @icu_release "release-79.1"
 
-  @root_url "https://raw.githubusercontent.com/unicode-org/icu/main/icu4c/source/data/brkitr/dictionaries"
+  @root_url "https://raw.githubusercontent.com/unicode-org/icu/#{@icu_release}/icu4c/source/data/brkitr/dictionaries"
 
-  @unicode_unsafe_https "UNICODE_UNSAFE_HTTPS"
+  @unicode_unsafe_https "UNICODE_STRING_UNSAFE_HTTPS"
+  @legacy_unicode_unsafe_https "UNICODE_UNSAFE_HTTPS"
+  @unicode_http_timeout "UNICODE_STRING_HTTP_TIMEOUT"
+  @unicode_http_connection_timeout "UNICODE_STRING_HTTP_CONNECTION_TIMEOUT"
   @unicode_default_timeout "120000"
   @unicode_default_connection_timeout "60000"
 
@@ -41,12 +40,80 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     "/etc/ssl/cert.pem"
   ]
 
+  @moduledoc """
+  Downloads the dictionaries used for word breaking in Chinese, Japanese,
+  Thai, Lao, Khmer and Burmese, and for line breaking in Thai, Lao, Khmer and
+  Burmese.
+
+  The dictionaries are not part of the Hex package. This task fetches the five
+  files from the ICU repository at the pinned release #{inspect(@icu_release)} and
+  writes them to the `priv/dictionaries` directory of `unicode_string`, which in
+  a project that depends on it is `deps/unicode_string/priv/dictionaries`.
+
+      mix unicode.string.download.dictionaries
+
+  The task exits with a non-zero status, naming each file, if any download or
+  write fails, so a CI or Docker build step stops rather than carrying on
+  without the dictionaries. Files that were downloaded are kept.
+
+  ### Environment variables
+
+  * `UNICODE_STRING_HTTP_TIMEOUT` is the number of milliseconds a download may
+    take. The default is #{@unicode_default_timeout}.
+
+  * `UNICODE_STRING_HTTP_CONNECTION_TIMEOUT` is the number of milliseconds
+    allowed to connect. The default is #{@unicode_default_connection_timeout}.
+
+  * `UNICODE_STRING_UNSAFE_HTTPS`, when set to anything other than `FALSE` or
+    `NIL`, turns off certificate verification. `UNICODE_UNSAFE_HTTPS` is read
+    when it is not set.
+
+  * `HTTPS_PROXY` or `https_proxy` is the proxy to download through.
+
+  The [Dictionaries](dictionaries.md) guide says when the dictionaries are
+  needed and how to keep them in a release, CI or Docker build.
+
+  """
+
+  @shortdoc "Download the Unicode word and line break dictionaries"
+
   @doc false
-  def run(_) do
+  def run(_arguments) do
     Application.ensure_all_started(:inets)
     Application.ensure_all_started(:ssl)
 
-    Enum.each(required_files(), &download_file/1)
+    failures =
+      required_files()
+      |> Enum.map(&download_file/1)
+      |> Enum.flat_map(&failure/1)
+
+    report_failures(failures)
+  end
+
+  defp failure({:ok, _destination}) do
+    []
+  end
+
+  defp failure({:error, url, reason}) do
+    [{url, reason}]
+  end
+
+  @doc false
+  def report_failures([]) do
+    :ok
+  end
+
+  def report_failures([_ | _] = failures) do
+    lines = Enum.map_join(failures, "\n", fn {url, reason} -> "  #{url}: #{inspect(reason)}" end)
+
+    Mix.raise("""
+    Could not download #{length(failures)} of the unicode_string dictionaries:
+
+    #{lines}
+
+    Word and line breaking in the scripts they cover fall back to the Unicode
+    rules until the task succeeds.
+    """)
   end
 
   defp required_files do
@@ -59,19 +126,36 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     ]
   end
 
+  @doc false
   def root_url do
     @root_url
   end
 
-  defp download_file({url, destination}) do
-    case get(url) do
-      {:ok, body} ->
-        File.write!(destination, body)
-        Logger.info("Downloaded #{inspect(url)} to #{inspect(destination)}")
-        {:ok, destination}
+  @doc false
+  def icu_release do
+    @icu_release
+  end
 
-      error ->
-        error
+  defp download_file({url, destination}) do
+    with {:ok, body} <- download(url),
+         :ok <- write(url, destination, body) do
+      Logger.info("Downloaded #{inspect(url)} to #{inspect(destination)}")
+      {:ok, destination}
+    end
+  end
+
+  defp download(url) do
+    case get(url) do
+      {:ok, body} -> {:ok, body}
+      {:not_modified, _headers} -> {:error, url, :not_modified}
+      {:error, reason} -> {:error, url, reason}
+    end
+  end
+
+  defp write(url, destination, body) do
+    case File.write(destination, body) do
+      :ok -> :ok
+      {:error, reason} -> {:error, url, {:write, destination, reason}}
     end
   end
 
@@ -105,13 +189,13 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   * `:timeout` is the number of milliseconds available
     for the request to complete. The default is
     #{inspect(@unicode_default_timeout)}. This option may also be
-    set with the `CLDR_HTTP_TIMEOUT` environment variable.
+    set with the `UNICODE_STRING_HTTP_TIMEOUT` environment variable.
 
   * `:connection_timeout` is the number of milliseconds
-    available for the a connection to be estabklished to
+    available for a connection to be established to
     the remote host. The default is #{inspect(@unicode_default_connection_timeout)}.
     This option may also be set with the
-    `CLDR_HTTP_CONNECTION_TIMEOUT` environment variable.
+    `UNICODE_STRING_HTTP_CONNECTION_TIMEOUT` environment variable.
 
   ### Returns
 
@@ -126,12 +210,13 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
   ### Unsafe HTTPS
 
-  If the environment variable `CLDR_UNSAFE_HTTPS` is
-  set to anything other than `FALSE`, `false`, `nil`
-  or `NIL` then no peer verification of certificates
-  is performed. Setting this variable is not recommended
-  but may be required is where peer verification for
-  unidentified reasons. Please [open an issue](https://github.com/elixir-cldr/cldr/issues)
+  If the environment variable `UNICODE_STRING_UNSAFE_HTTPS` is
+  set to anything other than an empty string, `FALSE`, `false`,
+  `nil` or `NIL` then no peer verification of certificates
+  is performed. `UNICODE_UNSAFE_HTTPS` is read when it is not
+  set. Setting either is not recommended but may be required
+  where peer verification fails for unidentified reasons.
+  Please [open an issue](https://github.com/elixir-unicode/unicode_string/issues)
   if this occurs.
 
   ### Certificate stores
@@ -204,7 +289,7 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
   This function uses the built-in `:httpc`
   client but enables certificate verification
-  which is not enabled by `:httc` by default.
+  which is not enabled by `:httpc` by default.
 
   See also https://erlef.github.io/security-wg/secure_coding_and_deployment_hardening/ssl
 
@@ -228,13 +313,13 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   * `:timeout` is the number of milliseconds available
     for the request to complete. The default is
     #{inspect(@unicode_default_timeout)}. This option may also be
-    set with the `CLDR_HTTP_TIMEOUT` environment variable.
+    set with the `UNICODE_STRING_HTTP_TIMEOUT` environment variable.
 
   * `:connection_timeout` is the number of milliseconds
-    available for the a connection to be estabklished to
+    available for a connection to be established to
     the remote host. The default is #{inspect(@unicode_default_connection_timeout)}.
     This option may also be set with the
-    `CLDR_HTTP_CONNECTION_TIMEOUT` environment variable.
+    `UNICODE_STRING_HTTP_CONNECTION_TIMEOUT` environment variable.
 
   * `:https_proxy` is the URL of an https proxy to be used. The
     default is `nil`.
@@ -252,12 +337,13 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
   ### Unsafe HTTPS
 
-  If the environment variable `CLDR_UNSAFE_HTTPS` is
-  set to anything other than `FALSE`, `false`, `nil`
-  or `NIL` then no peer verification of certificates
-  is performed. Setting this variable is not recommended
-  but may be required is where peer verification for
-  unidentified reasons. Please [open an issue](https://github.com/elixir-cldr/cldr/issues)
+  If the environment variable `UNICODE_STRING_UNSAFE_HTTPS` is
+  set to anything other than an empty string, `FALSE`, `false`,
+  `nil` or `NIL` then no peer verification of certificates
+  is performed. `UNICODE_UNSAFE_HTTPS` is read when it is not
+  set. Setting either is not recommended but may be required
+  where peer verification fails for unidentified reasons.
+  Please [open an issue](https://github.com/elixir-unicode/unicode_string/issues)
   if this occurs.
 
   ### Https Proxy
@@ -265,11 +351,16 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   A proxy URL will be looked for in the following
   locations in the order presented:
 
-  * `options[:https_proxy]`
-  * `unicode` compile-time configuration under the
-    key `:unicode[:https_proxy]`
-  * The environment variable `HTTPS_PROXY`
-  * The environment variable `https_proxy`
+  * `options[:https_proxy]`.
+
+  * `config :unicode_string, https_proxy: url`.
+
+  * `config :unicode, https_proxy: url`, read for
+    compatibility.
+
+  * The environment variable `HTTPS_PROXY`.
+
+  * The environment variable `https_proxy`.
 
   ### Certificate stores
 
@@ -315,8 +406,6 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   ```
 
   """
-  @doc since: "2.21.0"
-
   @spec get_with_headers(String.t() | {String.t(), list()}, options :: Keyword.t()) ::
           {:ok, list(), binary} | {:not_modified, any()} | {:error, any}
 
@@ -473,15 +562,10 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   end
 
   defp http_opts(hostname, options) do
-    default_timeout =
-      "TZWORLD_HTTP_TIMEOUT"
-      |> System.get_env(@unicode_default_timeout)
-      |> String.to_integer()
+    default_timeout = milliseconds_from_env(@unicode_http_timeout, @unicode_default_timeout)
 
     default_connection_timeout =
-      "TZWORLD_HTTP_CONNECTION_TIMEOUT"
-      |> System.get_env(@unicode_default_connection_timeout)
-      |> String.to_integer()
+      milliseconds_from_env(@unicode_http_connection_timeout, @unicode_default_connection_timeout)
 
     verify_peer? = Keyword.get(options, :verify_peer, true)
     ssl_options = https_ssl_opts(hostname, verify_peer?)
@@ -564,16 +648,38 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     :ssl.eccs() -- (:ssl.eccs() -- preferred_eccs)
   end
 
-  defp secure_ssl? do
-    case String.upcase(System.get_env(@unicode_unsafe_https, "TRUE")) do
-      "FALSE" -> false
-      "NIL" -> false
-      _other -> true
+  # Certificates are verified unless the unsafe variable is set to something
+  # other than an empty string, `FALSE` or `NIL`.
+  @doc false
+  def secure_ssl? do
+    value = System.get_env(@unicode_unsafe_https) || System.get_env(@legacy_unicode_unsafe_https)
+    not unsafe_value?(value)
+  end
+
+  defp unsafe_value?(nil) do
+    false
+  end
+
+  defp unsafe_value?(value) do
+    String.upcase(String.trim(value)) not in ["", "FALSE", "NIL"]
+  end
+
+  @doc false
+  def milliseconds_from_env(name, default) do
+    value = System.get_env(name, default)
+
+    case Integer.parse(String.trim(value)) do
+      {milliseconds, ""} when milliseconds > 0 ->
+        milliseconds
+
+      _other ->
+        Mix.raise("#{name} must be a positive number of milliseconds, found #{inspect(value)}")
     end
   end
 
   defp https_proxy(options) do
     options[:https_proxy] ||
+      Application.get_env(:unicode_string, :https_proxy) ||
       Application.get_env(:unicode, :https_proxy) ||
       System.get_env("HTTPS_PROXY") ||
       System.get_env("https_proxy")

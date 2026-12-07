@@ -8,11 +8,17 @@ This is the changelog for Unicode String v2.4.4, not yet released.
 
 * A Dictionaries guide says when the word and line break dictionaries are needed, what segmentation gives without them, and how to keep them in a release, CI or Docker build.
 
+* `mix unicode.string.download.dictionaries` fetches from the pinned ICU release 79.1 rather than ICU's `main` branch, and exits non-zero naming each file when a download fails. Its timeouts are read from `UNICODE_STRING_HTTP_TIMEOUT` and `UNICODE_STRING_HTTP_CONNECTION_TIMEOUT`, where it had read undocumented `TZWORLD_` variables.
+
+* The download task's HTTPS proxy can be configured with `config :unicode_string, https_proxy: url`, and `config :unicode` is still read.
+
 ### Bug Fixes
 
 * `Unicode.String.break/2` and `Unicode.String.splitter/2` segment by the standard rules when a dictionary has not been downloaded, as `split/2` already did, rather than returning `{:error, reason}`, so `break?/2` no longer raises. For Chinese and Japanese this had refused every break type, graphemes included.
 
 * `Unicode.String.break/2` and `break?/2` agree with `split/2` where a dictionary chooses the boundaries: word breaks in a dictionary locale, and line breaks in Thai, Lao, Khmer and Burmese text in any locale. They had applied the rules alone there.
+
+* `UNICODE_UNSAFE_HTTPS=false` turned off certificate verification in the download task and `true` left it on. `UNICODE_STRING_UNSAFE_HTTPS`, or the former name when it is not set, now turns verification off only when set to a true value.
 
 ## Unicode String v2.4.3
 
