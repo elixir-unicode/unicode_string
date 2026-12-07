@@ -59,7 +59,7 @@ iex> Unicode.String.equals_ignoring_case?("Straße", "STRASSE")
 true
 ```
 
-A locale is given as an atom, a string or a `Localize.LanguageTag`. When the optional [Localize](https://hex.pm/packages/localize) library is installed it validates the locale, and segmentation follows the CLDR locale the request names even when the application's configured locales do not include it.
+A locale is given as an atom, a string or a `Localize.LanguageTag`. When the application includes [Localize](https://hex.pm/packages/localize) 1.12 or later it validates the locale, and segmentation follows the CLDR locale the request names even when the application's configured locales do not include it.
 
 ## Casing
 

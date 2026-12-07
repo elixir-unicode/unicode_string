@@ -12,6 +12,10 @@ This is the changelog for Unicode String v2.4.4 released on December 7th, 2026. 
 
 * The download task's HTTPS proxy can be configured with `config :unicode_string, https_proxy: url`, and `config :unicode` is still read.
 
+* Localize is no longer a dependency, optional or otherwise: it is found at runtime and used when the application includes Localize 1.12 or later. An optional dependency each way between `unicode_string` and `localize` made their applications' start order recurse.
+
+* `sweet_xml` is no longer a dependency. The CLDR segmentation rules ship pre-parsed in `priv/segments.etf`, which the maintainer regenerates with `mix unicode.string.generate_segments`.
+
 ### Bug Fixes
 
 * `Unicode.String.break/2` and `Unicode.String.splitter/2` segment by the standard rules when a dictionary has not been downloaded, as `split/2` already did, rather than returning `{:error, reason}`, so `break?/2` no longer raises. For Chinese and Japanese this had refused every break type, graphemes included.

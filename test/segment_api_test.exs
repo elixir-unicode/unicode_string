@@ -12,16 +12,16 @@ defmodule Unicode.String.SegmentApiTest do
       assert :en in locales
     end
 
-    test "locale_map/0 maps locale names to segment files" do
+    test "locale_map/0 maps the known locale names" do
       map = Segment.locale_map()
       assert is_map(map)
       assert Map.has_key?(map, "en")
     end
 
-    test "segments_dir/0 returns the priv segments directory" do
-      dir = Segment.segments_dir()
-      assert File.dir?(dir)
-      assert Path.basename(dir) == "segments"
+    test "segments_file/0 is the generated rules file in priv" do
+      file = Segment.segments_file()
+      assert File.regular?(file)
+      assert Path.basename(file) == "segments.etf"
     end
   end
 

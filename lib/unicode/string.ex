@@ -28,6 +28,8 @@ defmodule Unicode.String do
   alias Unicode.String.Nif
   alias Unicode.String.Segment
 
+  @compile {:no_warn_undefined, [Localize, Localize.Locale]}
+
   @type string_interval :: {String.t(), String.t()}
   @type break_type :: :grapheme | :word | :line | :sentence
   @type error_return :: {:error, String.t()}
@@ -66,56 +68,31 @@ defmodule Unicode.String do
   @segmentation_locales Segment.known_segmentation_locales()
   @dictionary_locales Dictionary.known_dictionary_locales()
 
-  if Code.ensure_loaded?(Localize.LanguageTag) do
-    # With Localize, a caller's locale is validated and resolved to the chain of
-    # CLDR locale ids it inherits from, and each data set is keyed by the
-    # `:resolved_locale_id` of its own locales' validated tags. Several data
-    # locales can resolve to one CLDR locale: `en-US` and `en-US-POSIX` both
-    # resolve to `en`, whose data they inherit unchanged, and `root` resolves to
-    # `und`, which no chain names, so it is reached only as the default. Where
-    # locales share an id, the one that is that CLDR locale keeps it.
-    resolved_locale_map = fn locales ->
-      Enum.reduce(locales, %{}, fn locale, locale_map ->
-        case Localize.validate_locale(locale) do
-          {:ok, %{resolved_locale_id: resolved_locale_id}} ->
-            Map.update(locale_map, resolved_locale_id, locale, fn existing ->
-              if existing == resolved_locale_id do
-                existing
-              else
-                locale
-              end
-            end)
-
-          {:error, _reason} ->
-            locale_map
-        end
-      end)
-    end
-
-    @casing_locale_map resolved_locale_map.(@casing_locales)
-    @segmentation_locale_map resolved_locale_map.(@segmentation_locales)
-    @dictionary_locale_map resolved_locale_map.(@dictionary_locales)
-  else
-    # Without Localize there is no language tag to compare, so a caller's locale
-    # is resolved by looking up candidate names, and each set is keyed by its
-    # locale names in one spelling. The known locales are hyphenated
-    # (`:"zh-Hant"`) while callers write either `"zh-Hant"` or `"zh_Hant"`, so
-    # keys and candidates are both spelled with underscores.
-    @casing_locale_map Map.new(
-                         @casing_locales,
-                         &{String.replace(Atom.to_string(&1), "-", "_"), &1}
-                       )
-    @segmentation_locale_map Map.new(
-                               @segmentation_locales,
-                               &{String.replace(Atom.to_string(&1), "-", "_"), &1}
-                             )
-    @dictionary_locale_map Map.new(
-                             @dictionary_locales,
-                             &{String.replace(Atom.to_string(&1), "-", "_"), &1}
-                           )
+  # Each map is keyed two ways. Atom keys are CLDR locale ids, matched against
+  # the fallback chain Localize gives for a caller's validated locale when
+  # Localize is loaded: each data locale is keyed by its own id, which is the
+  # `:resolved_locale_id` Localize gives it, and `root` by `:und`, which every
+  # chain ends with. String keys are locale names spelled with underscores,
+  # matched against a caller's locale name and its shorter prefixes when
+  # Localize is not loaded; the known locales are hyphenated (`:"zh-Hant"`)
+  # while callers write either `"zh-Hant"` or `"zh_Hant"`.
+  locale_map = fn locales ->
+    Map.new(locales, fn locale ->
+      {String.replace(Atom.to_string(locale), "-", "_"), locale}
+    end)
+    |> Map.merge(Map.new(locales, &{&1, &1}))
   end
 
+  @casing_locale_map locale_map.(@casing_locales)
+  @segmentation_locale_map Map.put(locale_map.(@segmentation_locales), :und, :root)
+  @dictionary_locale_map locale_map.(@dictionary_locales)
+
   @breaks [:word, :grapheme, :line, :sentence]
+
+  # The Localize versions whose API the locale resolution below is written
+  # against: `:resolved_locale_id` on a validated tag, and
+  # `Localize.Locale.fallback_chain/2` with a `:component` option.
+  @localize_requirement Version.parse_requirement!("~> 1.12")
 
   defdelegate fold(string), to: Unicode.String.Case.Folding
   defdelegate fold(string, type), to: Unicode.String.Case.Folding
@@ -958,48 +935,77 @@ defmodule Unicode.String do
     []
   end
 
-  if Code.ensure_loaded?(Localize.LanguageTag) do
-    defp locale_candidates(locale, component)
-         when is_atom(locale) or is_binary(locale) or is_struct(locale, Localize.LanguageTag) do
-      case Localize.validate_locale(locale) do
-        {:ok, language_tag} -> chain_candidates(language_tag, component)
-        {:error, _reason} -> []
-      end
-    end
-  else
-    defp locale_candidates(locale, component) when is_atom(locale) do
-      locale_candidates(Atom.to_string(locale), component)
-    end
-
-    defp locale_candidates(locale, _component) when is_binary(locale) do
-      prefix_candidates(locale)
+  defp locale_candidates(locale, component) do
+    if localize_available?() do
+      localize_candidates(locale, component)
+    else
+      name_candidates(locale)
     end
   end
 
-  defp locale_candidates(_other, _component) do
+  # Localize is an optional companion found at runtime, never a dependency, so
+  # that neither library's application has to start before the other. Its
+  # application is loaded whenever an application includes it, and asking for
+  # its version is one table lookup, where `Code.ensure_loaded?/1` searches the
+  # code path on every call when Localize is absent. A Localize older than 1.12
+  # is passed over as if it were absent.
+  defp localize_available? do
+    localize_version_supported?(Application.spec(:localize, :vsn))
+  end
+
+  defp localize_version_supported?(nil) do
+    false
+  end
+
+  defp localize_version_supported?(vsn) do
+    case Version.parse(List.to_string(vsn)) do
+      {:ok, version} -> Version.match?(version, @localize_requirement)
+      :error -> false
+    end
+  end
+
+  defp localize_candidates(locale, component)
+       when is_atom(locale) or is_binary(locale) or is_struct(locale, Localize.LanguageTag) do
+    case Localize.validate_locale(locale) do
+      {:ok, language_tag} -> chain_candidates(language_tag, component)
+      {:error, _reason} -> []
+    end
+  end
+
+  defp localize_candidates(_other, _component) do
     []
   end
 
-  if Code.ensure_loaded?(Localize.LanguageTag) do
-    defp chain_candidates(%Localize.LanguageTag{resolved_locale_id: locale_id}, component) do
-      case Localize.Locale.fallback_chain(locale_id, component: component) do
-        {:ok, chain} -> chain
-        {:error, _reason} -> []
-      end
+  defp chain_candidates(%{resolved_locale_id: locale_id}, component) do
+    case Localize.Locale.fallback_chain(locale_id, component: component) do
+      {:ok, chain} -> chain
+      {:error, _reason} -> []
     end
-  else
-    # "zh-Hant-HK" is looked up as "zh_Hant_HK", "zh_Hant" and "zh".
-    defp prefix_candidates(locale) do
-      subtags =
-        locale
-        |> String.replace("-", "_")
-        |> String.split("_")
+  end
 
-      for count <- length(subtags)..1//-1 do
-        subtags
-        |> Enum.take(count)
-        |> Enum.join("_")
-      end
+  defp name_candidates(locale) when is_atom(locale) do
+    name_candidates(Atom.to_string(locale))
+  end
+
+  defp name_candidates(locale) when is_binary(locale) do
+    prefix_candidates(locale)
+  end
+
+  defp name_candidates(_other) do
+    []
+  end
+
+  # "zh-Hant-HK" is looked up as "zh_Hant_HK", "zh_Hant" and "zh".
+  defp prefix_candidates(locale) do
+    subtags =
+      locale
+      |> String.replace("-", "_")
+      |> String.split("_")
+
+    for count <- length(subtags)..1//-1 do
+      subtags
+      |> Enum.take(count)
+      |> Enum.join("_")
     end
   end
 

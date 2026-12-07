@@ -87,7 +87,7 @@ iex> Unicode.String.split("No, I don't have a Ph.D. but I don't think it matters
 
 A locale with no tailoring falls back to `:root`, which carries the untailored rules. The locales that have segmentation data are returned by `Unicode.String.Segment.known_segmentation_locales/0`.
 
-A locale is given as an atom, a string or a `Localize.LanguageTag`. When the optional [Localize](https://hex.pm/packages/localize) library is installed it validates the locale, and segmentation follows the CLDR locale the request names (the tag's `resolved_locale_id`), even when the application's configured locales do not include it. Without Localize, a locale name falls back through each shorter prefix: `zh-Hant-HK`, then `zh-Hant`, then `zh`.
+A locale is given as an atom, a string or a `Localize.LanguageTag`. When the application includes [Localize](https://hex.pm/packages/localize) 1.12 or later it validates the locale, and segmentation follows the CLDR locale the request names (the tag's `resolved_locale_id`), even when the application's configured locales do not include it. Without Localize, a locale name falls back through each shorter prefix: `zh-Hant-HK`, then `zh-Hant`, then `zh`.
 
 ## Casing
 

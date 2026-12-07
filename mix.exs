@@ -73,7 +73,7 @@ defmodule Unicode.String.MixProject do
         # dictionaries, are never packaged. The NIF is compiled by the consumer
         # when they ask for it, and the dictionaries are downloaded by them.
         "priv/dictionaries/.gitkeep",
-        "priv/segments",
+        "priv/segments.etf",
         "priv/pri555",
         # The opt-in ICU NIF is built by the consumer, so its source and
         # Makefile ship; the object file and `env.mk` are build products.
@@ -100,8 +100,8 @@ defmodule Unicode.String.MixProject do
       {:unicode_set, "~> 1.8"},
       {:unicode, "~> 2.2"},
       {:trie, "~> 2.0"},
-      {:localize, "~> 1.12", optional: true},
-      {:sweet_xml, "~> 0.7", runtime: false},
+      {:localize, "~> 1.12", only: [:dev, :test]},
+      {:sweet_xml, "~> 0.7", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false, optional: true},
       {:dialyxir, "~> 1.0", only: [:dev, :test], runtime: false},
       {:benchee, "~> 1.0", only: :dev, optional: true, runtime: false},

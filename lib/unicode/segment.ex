@@ -5,8 +5,6 @@ defmodule Unicode.String.Segment do
 
   """
 
-  import SweetXml
-
   @root_locale "root"
   @suppressions_variable "$Suppressions"
 
@@ -21,7 +19,14 @@ defmodule Unicode.String.Segment do
 
   @app_name Mix.Project.config()[:app]
 
-  @doctype "<!DOCTYPE ldml SYSTEM \"../../common/dtd/ldml.dtd\">"
+  # The CLDR segmentation rules, parsed from `priv/segments/*.xml` by
+  # `mix unicode.string.generate_segments`, keyed by locale name.
+  @segments_file Path.join(:code.priv_dir(@app_name), "segments.etf")
+  @external_resource @segments_file
+  @raw_segments @segments_file
+                |> File.read!()
+                |> :erlang.binary_to_term()
+  @locale_map Map.new(@raw_segments, fn {locale, _segments} -> {locale, locale} end)
 
   # This is the formal definition but it takes a while to compile
   # and all of the known variable names are in the Latin-1 set
@@ -537,24 +542,13 @@ defmodule Unicode.String.Segment do
   end
 
   @doc false
-  def segments_dir do
-    Path.join(:code.priv_dir(@app_name), "/segments")
+  def segments_file do
+    @segments_file
   end
 
   @doc false
   def locale_map do
-    segments_dir()
-    |> File.ls!()
-    |> Enum.map(fn locale_file ->
-      locale =
-        locale_file
-        |> String.split(".xml")
-        |> hd
-        |> String.replace("_", "-")
-
-      {locale, locale_file}
-    end)
-    |> Map.new()
+    @locale_map
   end
 
   @doc """
@@ -668,40 +662,9 @@ defmodule Unicode.String.Segment do
   end
 
   defp raw_segments(locale) do
-    if file = Map.get(locale_map(), locale) do
-      content =
-        segments_dir()
-        |> Path.join(file)
-        |> File.read!()
-        |> String.replace(@doctype, "")
-        |> xpath(~x"//segmentation"l,
-          type: ~x"./@type"s,
-          variables: [
-            ~x".//variable"l,
-            name: ~x"./@id"s,
-            value: ~x"./text()"s
-          ],
-          rules: [
-            ~x".//rule"l,
-            id: ~x"./@id"f,
-            value: ~x"./text()"s
-          ],
-          suppressions: ~x".//suppression/text()"ls
-        )
-
-      Enum.map(content, fn c ->
-        type =
-          c.type
-          |> Macro.underscore()
-          |> String.replace("__", "_")
-          |> String.to_atom()
-
-        {type, %{rules: c.rules, variables: c.variables, suppressions: c.suppressions}}
-      end)
-      |> Map.new()
-      |> wrap(:ok)
-    else
-      {:error, unknown_locale_error(locale)}
+    case Map.fetch(@raw_segments, locale) do
+      {:ok, segments} -> {:ok, segments}
+      :error -> {:error, unknown_locale_error(locale)}
     end
   end
 

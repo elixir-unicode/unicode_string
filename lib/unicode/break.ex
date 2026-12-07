@@ -919,10 +919,7 @@ defmodule Unicode.String.Break do
     end
   end
 
-  ## Recompile this module if any segment file changes (preserved from
-  ## the original implementation so locale-specific suppressions stay
-  ## fresh).
-  for {_locale, file} <- Segment.locale_map() do
-    @external_resource Path.join(Segment.segments_dir(), file)
-  end
+  ## Recompile this module if the segment rules change, so locale-specific
+  ## suppressions stay fresh.
+  @external_resource Segment.segments_file()
 end
