@@ -45,7 +45,7 @@ CLDR tailors the Unicode rules slightly, and this library follows CLDR. The most
 
 ## Scripts without spaces
 
-Thai, Lao, Khmer, Burmese, Chinese and Japanese do not put spaces between words, so no rule over character classes can find the boundaries. These need a dictionary, and the dictionaries are downloaded separately:
+Thai, Lao, Khmer, Burmese, Chinese and Japanese do not put spaces between words, so no rule over character classes can find the boundaries. These need a dictionary, and the dictionaries are downloaded separately, as the [Dictionaries](dictionaries.md) guide describes:
 
 ```bash
 mix unicode.string.download.dictionaries
@@ -57,7 +57,7 @@ With a dictionary present, pass the locale:
 Unicode.String.split("ทดสอบภาษาไทย", break: :word, locale: :th)
 ```
 
-Without one, the standard rules are used instead, which is a much better answer than shattering the text into single characters. The locales with dictionaries are returned by `Unicode.String.Dictionary.known_dictionary_locales/0`.
+Without one, the standard rules are used instead: each Chinese or Japanese ideograph becomes a word of its own, and Thai, Lao, Khmer or Burmese text comes apart in pieces of one to three characters. The locales with dictionaries are returned by `Unicode.String.Dictionary.known_dictionary_locales/0`.
 
 Mixed-script text is handled by partitioning first: runs of the dictionary's own script go to the dictionary and everything else goes to the rules. Handing a whole mixed string to a dictionary that knows only one script would break the rest into single characters.
 

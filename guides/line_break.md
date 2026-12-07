@@ -73,7 +73,7 @@ The CSS line break modes — `strict`, `normal` and `loose` — are not implemen
 
 ## Scripts needing a dictionary
 
-Thai, Lao, Khmer and Burmese need a dictionary to find line break opportunities, for the same reason they need one for word breaking: the rules alone cannot see word boundaries in a script without spaces. The dictionary pass runs automatically when the text contains those scripts and a dictionary is available.
+Thai, Lao, Khmer and Burmese need a dictionary to find line break opportunities, for the same reason they need one for word breaking: the rules alone cannot see word boundaries in a script without spaces. The dictionary pass runs automatically, in any locale, when the text contains those scripts and the dictionary has been downloaded. Without it a run of the script has no break opportunity inside it, only at spaces and punctuation, so text written without spaces does not wrap; the [Dictionaries](dictionaries.md) guide covers downloading the dictionaries.
 
 It only ever adds breaks between two characters of the dictionary's own script, so the punctuation rules above continue to hold at the edges of a dictionary run:
 

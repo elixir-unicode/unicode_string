@@ -14,7 +14,7 @@ def deps do
 end
 ```
 
-Thai, Lao, Khmer, Burmese, Chinese and Japanese word segmentation needs dictionaries, which are downloaded separately because of their size:
+Word segmentation in Thai, Lao, Khmer, Burmese, Chinese and Japanese, and line breaking in Thai, Lao, Khmer and Burmese, use dictionaries that are downloaded separately because of their size. Without them those scripts fall back to the Unicode rules, as the [Dictionaries](dictionaries.md) guide describes:
 
 ```bash
 mix unicode.string.download.dictionaries

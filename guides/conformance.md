@@ -92,7 +92,7 @@ This causes 22 lines in the Unicode word break test data to produce different re
 
 For languages that don't use whitespace to separate words, the standard rule-based approach is supplemented with dictionary lookup. Two different strategies are used:
 
-**CJK locales** (`zh`, `zh-Hant`, `zh-Hans`, `zh-Hant-HK`, `yue`, `yue-Hans`, `ja`): Standard UAX #29 word break rules are applied, with dictionary lookups used to segment runs of ideographic characters. This matches ICU's approach of using the word break rules to identify ideographic spans and then applying dictionary segmentation within those spans.
+**CJK locales** (`zh`, `zh-Hant`, `zh-Hant-HK`, `yue`, `yue-Hant`, `yue-Hans`, `ja`): Standard UAX #29 word break rules are applied, with dictionary lookups used to segment runs of ideographic characters. This matches ICU's approach of using the word break rules to identify ideographic spans and then applying dictionary segmentation within those spans.
 
 **Southeast Asian locales** (`th`, `lo`, `km`, `my`): A lookahead-based dictionary break algorithm (described below) replaces the standard word break rules for text in the locale's script. Non-script text (e.g., embedded Latin words) falls back to the standard rule-based algorithm.
 
@@ -180,7 +180,7 @@ The dictionaries are those shipped with CLDR/ICU, converted to trie structures a
 | Khmer | `khmer.txt` | ~39 MB |
 | Burmese | `burmese.txt` | ~23 MB |
 
-Dictionaries must be downloaded before use with `mix unicode.string.download.dictionaries`.
+Dictionaries must be downloaded before use with `mix unicode.string.download.dictionaries`; without them these scripts fall back to the rules. The [Dictionaries](dictionaries.md) guide covers when they are needed and how to keep them in a build.
 
 ## Locale tailoring
 

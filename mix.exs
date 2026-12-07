@@ -160,6 +160,7 @@ defmodule Unicode.String.MixProject do
         "guides/sentence_break.md",
         "guides/line_break.md",
         "guides/casing.md",
+        "guides/dictionaries.md",
         "guides/conformance.md",
         "LICENSE.md",
         "CHANGELOG.md"

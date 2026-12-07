@@ -4,6 +4,10 @@
 
 This is the changelog for Unicode String v2.4.4, not yet released.
 
+### Changes
+
+* A Dictionaries guide says when the word and line break dictionaries are needed, what segmentation gives without them, and how to keep them in a release, CI or Docker build.
+
 ### Bug Fixes
 
 * `Unicode.String.break/2` and `Unicode.String.splitter/2` segment by the standard rules when a dictionary has not been downloaded, as `split/2` already did, rather than returning `{:error, reason}`, so `break?/2` no longer raises. For Chinese and Japanese this had refused every break type, graphemes included.

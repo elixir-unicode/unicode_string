@@ -41,7 +41,7 @@ Then run `mix deps.get`.
 
 > #### Word break dictionary download {: .info}
 >
-> If you plan to perform word break segmentation on Chinese, Japanese, Lao, Burmese, Thai or Khmer languages you will need to download the word break dictionaries by running `mix unicode.string.download.dictionaries`.
+> Word breaking in Chinese, Japanese, Thai, Lao, Khmer and Burmese, and line breaking in Thai, Lao, Khmer and Burmese, use dictionaries that are not part of the Hex package. Run `mix unicode.string.download.dictionaries` after `mix deps.get`, and again whenever the dependency is fetched afresh. Without them those scripts fall back to the Unicode rules, and nothing else is affected. The [Dictionaries guide](https://hexdocs.pm/unicode_string/dictionaries.html) covers releases, CI and Docker.
 
 ## Quick start
 
@@ -210,15 +210,7 @@ This implementation supports dictionary-based word breaking for:
 
 The dictionaries are those used in [CLDR](https://cldr.unicode.org) since they are under an open source license and are consistent with [ICU](https://icu.unicode.org).
 
-Note that these dictionaries need to be downloaded with `mix unicode.string.download.dictionaries` prior to use. Each dictionary will be parsed and loaded into [persistent_term](https://www.erlang.org/doc/man/persistent_term) on demand. Note that each dictionary has a sizable memory footprint as measured by `:persistent_term.info/0`:
-
-| Dictionary | Memory Mb |
-|---|---|
-| Chinese | 104.8 |
-| Thai | 9.6 |
-| Lao | 11.4 |
-| Khmer | 38.8 |
-| Burmese | 23.1 |
+The dictionaries are not part of the Hex package. The [Dictionaries guide](https://hexdocs.pm/unicode_string/dictionaries.html) says when they are needed, what you get without them, how much memory they take and how to make sure a release has them.
 
 #### How dictionary break works
 
@@ -283,6 +275,8 @@ iex> Enum.map Unicode.String.stream("this is a list of words", trim: true),
 * [Line Break](https://hexdocs.pm/unicode_string/line_break.html) — where a line may be wrapped, and CJK tailoring.
 
 * [Casing](https://hexdocs.pm/unicode_string/casing.html) — locale-aware upper, lower and title casing, and case-insensitive comparison.
+
+* [Dictionaries](https://hexdocs.pm/unicode_string/dictionaries.html) — when the word and line break dictionaries are needed, the fallback without them, and downloading them for releases, CI and Docker.
 
 * [Conformance](https://hexdocs.pm/unicode_string/conformance.html) — conformance results and differences from ICU.
 

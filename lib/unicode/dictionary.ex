@@ -1,40 +1,45 @@
 defmodule Unicode.String.Dictionary do
   @moduledoc """
-  Implements basic dictionary functions for dictionary-based
-  work break.
+  Word break dictionaries for the scripts that do not put spaces between
+  words.
 
-  This implementation supports dictionary-based word breaking for:
+  Word breaking uses a dictionary when the `:locale` option is one of
+  `known_dictionary_locales/0`:
 
-  * Chinese (`zh`, `zh-Hant`, `zh-Hans`, `zh-Hant-HK`, `yue`, `yue-Hans`) locales,
-  * Japanese (`ja`) using the same dictionary as for Chinese,
-  * Thai (`th`),
-  * Lao (`lo`),
-  * Khmer (`km`) and
-  * Burmese (`my`).
+  * Chinese (`zh`, `zh-Hant`, `zh-Hant-HK`, `yue`, `yue-Hant` and `yue-Hans`)
+    and Japanese (`ja`), which share one dictionary.
 
-  The dictionaries implemented are those used in the [CLDR](https://cldr.unicode.org) since
-  they are under an open source license and also for consistency with
-  [ICU](https://icu.unicode.org).
+  * Thai (`th`), Lao (`lo`), Khmer (`km`) and Burmese (`my`).
 
-  A dictionary is applied only to runs of text written in the script(s) it covers -
-  Han, Hiragana and Katakana for Chinese and Japanese, and the corresponding script
-  for Thai, Lao, Khmer and Burmese. Text in any other script, such as Latin words or
-  digits embedded in Japanese text, is broken by the standard
-  [Unicode Segmentation](https://unicode.org/reports/tr29/) rules.
+  Line breaking uses the Thai, Lao, Khmer and Burmese dictionaries for text in
+  those scripts, whatever the locale.
 
-  Note that these dictionaries need to be downloaded with
-  `mix unicode.string.download.dictionaries` prior to use. Each dictionary
-  will be parsed and loaded into [persistent_term](https://www.erlang.org/doc/man/persistent_term)
-  on demand. Note that each dictionary has a sizable memory footprint as measured
-  by `:persistent_term.info/0`:
+  A dictionary is applied only to runs of text written in the script(s) it
+  covers: Han, Hiragana and Katakana for Chinese and Japanese, and the
+  corresponding script for Thai, Lao, Khmer and Burmese. Text in any other
+  script, such as Latin words or digits embedded in Japanese text, is broken
+  by the standard [Unicode Segmentation](https://unicode.org/reports/tr29/)
+  rules.
 
-  | Dictionary  | Memory Mb   |
-  | ----------- | ----------: |
-  | Chinese     | 104.8       |
-  | Thai        | 9.6         |
-  | Lao         | 11.4        |
-  | Khmer       | 38.8        |
-  | Burmese     | 23.1        |
+  The dictionaries are those [ICU](https://icu.unicode.org) uses, under an
+  open source licence. They are not part of the Hex package: download them
+  with `mix unicode.string.download.dictionaries`, which writes them to this
+  library's `priv` directory. Without them, word and line breaking in these
+  scripts fall back to the Unicode rules; nothing raises or returns an error.
+  The [Dictionaries](dictionaries.md) guide describes the fallback and how to
+  keep the files in a release, CI or Docker build.
+
+  Each dictionary is parsed the first time it is used and kept in
+  [persistent_term](https://www.erlang.org/doc/man/persistent_term). Each has
+  a sizable memory footprint as measured by `:persistent_term.info/0`:
+
+  | Dictionary           | Memory Mb   |
+  | -------------------- | ----------: |
+  | Chinese and Japanese | 104.8       |
+  | Thai                 | 9.6         |
+  | Lao                  | 11.4        |
+  | Khmer                | 38.8        |
+  | Burmese              | 23.1        |
 
   """
 
