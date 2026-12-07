@@ -107,7 +107,18 @@ defmodule Unicode.String.MixProject do
       {:benchee, "~> 1.0", only: :dev, optional: true, runtime: false},
       {:elixir_make, "~> 0.4", runtime: false, optional: true},
       {:ex_doc, "~> 0.23", only: [:dev, :release], optional: true, runtime: false}
-    ]
+    ] ++ maybe_json_polyfill()
+  end
+
+  # Localize needs the OTP 27 `:json` module and refuses to start without it.
+  # On OTP 26 it comes from json_polyfill, added here for the dev and test
+  # suites, which start Localize; a consumer on OTP 26 adds it themselves.
+  defp maybe_json_polyfill do
+    if Code.ensure_loaded?(:json) do
+      []
+    else
+      [{:json_polyfill, "~> 0.2 or ~> 1.0", only: [:dev, :test]}]
+    end
   end
 
   # The ICU NIF is opt-in, so the :elixir_make compiler is only added when it
