@@ -135,6 +135,15 @@ jobs:
       if: ${{ matrix.lint }}
       run: mix test --cover
 
+    # Optional dependencies: `localize` and `elixir_make`. The project always has them,
+    # so only this step compiles the package as an application without
+    # them does.
+    - name: Compile without optional dependencies (warnings as errors)
+      if: matrix.lint
+      env:
+        MIX_ENV: prod
+      run: mix compile --no-optional-deps --warnings-as-errors
+
     # Step: Cache the dialyzer PLT. Keyed on the toolchain as well as the
     # lockfile, since a PLT is tagged with the BEAM that built it. The
     # restore-keys prefix lets a dependency bump reuse the previous PLT and
