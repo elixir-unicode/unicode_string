@@ -365,6 +365,12 @@ defmodule Unicode.String do
   @doc """
   Returns next segment in a string.
 
+  Each call starts afresh at the string it is given. In Thai, Lao, Khmer and
+  Burmese, where a dictionary chooses the boundaries over a whole run of the
+  script, a call that starts inside a run can occasionally choose a different
+  boundary from `split/2`. `stream/2` and `splitter/2` segment each run whole
+  and agree with `split/2`.
+
   ### Arguments
 
   * `string` is any `t:String.t/0`.
@@ -374,12 +380,12 @@ defmodule Unicode.String do
 
   ### Returns
 
-  A tuple with the segment and the remainder of the string or `""`
-  in case the String reached its end.
+  * `{segment, rest_of_the_string}`, where `rest_of_the_string` is `""`
+    after the last segment, or
 
-  * `{next_string, rest_of_the_string}` or
+  * `nil` when `string` is empty, or
 
-  * `{:error, reason}`
+  * `{:error, reason}`.
 
   ### Options
 
@@ -410,7 +416,7 @@ defmodule Unicode.String do
 
   """
   @spec next(string :: String.t(), split_options :: list(split_option)) ::
-          String.t() | nil | error_return
+          {String.t(), String.t()} | nil | error_return
 
   def next(string, options \\ []) when is_binary(string) do
     break = Keyword.get(options, :break, @default_break)

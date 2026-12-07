@@ -19,6 +19,10 @@ Thai, Lao, Khmer, Burmese, Chinese and Japanese do not put spaces between words,
 
 A dictionary is applied only to runs of its own script. Latin words, digits and punctuation in the same text are broken by the rules either way.
 
+With the dictionaries, `split/2`, `stream/2`, `splitter/2`, `break/2` and `break?/2` agree. `next/2` starts afresh at the string it is given, so a call that starts inside a run of Thai, Lao, Khmer or Burmese can occasionally choose a different boundary; use `stream/2` or `splitter/2` to step through such text.
+
+The dictionaries hold their words in Normalization Form C. Text in Form D keeps every character with its combining marks, but a decomposed word is not found in the dictionary: `"テ\u3099ータ"` is not read as データ. Normalize such text with `String.normalize(text, :nfc)` before segmenting it.
+
 ## Without the dictionaries
 
 Nothing raises and nothing returns an error. Every function, `split/2`, `stream/2`, `next/2`, `splitter/2`, `break/2` and `break?/2` alike, falls back to the Unicode rules, and logs `No dictionary for th found` at the `:debug` level. Other languages are unaffected. In the affected scripts the answers are:

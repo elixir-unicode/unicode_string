@@ -115,8 +115,8 @@ defmodule Unicode.String.DictionaryUnavailableTest do
       expected = Unicode.String.split(text, options)
 
       assert Enum.join(expected) == text
-      assert text |> Unicode.String.stream(options) |> Enum.to_list() == expected
-      assert text |> Unicode.String.splitter(options) |> Enum.to_list() == expected
+      assert Enum.to_list(Unicode.String.stream(text, options)) == expected
+      assert Enum.to_list(Unicode.String.splitter(text, options)) == expected
       assert {_segment, _rest} = Unicode.String.next(text, options)
     end
   end
@@ -133,7 +133,11 @@ defmodule Unicode.String.DictionaryUnavailableTest do
       graphemes = String.graphemes(text)
 
       for count <- 1..(length(graphemes) - 1) do
-        before = graphemes |> Enum.take(count) |> Enum.join()
+        before =
+          graphemes
+          |> Enum.take(count)
+          |> Enum.join()
+
         rest = binary_part(text, byte_size(before), byte_size(text) - byte_size(before))
         boundary? = byte_size(before) in boundaries
 

@@ -31,12 +31,14 @@ defmodule Unicode.String.DictionaryBreak do
 
   """
 
+  alias Unicode.String.Dfa.Word
   alias Unicode.String.Dictionary
   alias Unicode.String.Validity
 
   @root_combine_threshold 3
   @prefix_combine_threshold 3
   @min_word_span 4
+  @zwj 0x200D
 
   # ── Script-specific character sets ──────────────────────────
 
@@ -175,7 +177,7 @@ defmodule Unicode.String.DictionaryBreak do
     case Dictionary.dictionary_locale(locale) do
       {:ok, dict_locale} ->
         string
-        |> partition_by_script(script_range_for(locale))
+        |> runs(locale)
         |> Enum.flat_map(fn
           {:dict, segment} -> split_dict_segment(segment, dict_locale, locale)
           {:other, segment} -> fallback_fn.(segment)
@@ -186,9 +188,238 @@ defmodule Unicode.String.DictionaryBreak do
     end
   end
 
+  @doc false
+  # Whether `codepoint` is in the script run that `split_with_fallback/3` gives
+  # to the dictionary of `locale`.
+  @spec script_character?(non_neg_integer() | nil, atom()) :: boolean()
+  def script_character?(codepoint, locale) when is_integer(codepoint) do
+    codepoint in script_range_for(locale)
+  end
+
+  def script_character?(nil, _locale) do
+    false
+  end
+
+  @doc false
+  # The first piece `split_with_fallback/3` segments on its own - a run of the
+  # locale's script, a run of anything else, or one byte that is not valid
+  # UTF-8 - with its kind and the rest of the string. `next/4` reads one piece
+  # at a time so that it returns the segments `split_with_fallback/3` does.
+  # A run of the script takes the Extend, Format and ZWJ characters after it,
+  # and a run of anything else the script's combining marks after it, since
+  # they attach to the character before them (UAX #29 WB4).
+  @spec leading_run(String.t(), atom()) :: {:dict | :other | :invalid, String.t(), String.t()}
+  def leading_run(<<codepoint::utf8, _rest::binary>> = string, locale) do
+    script_range = script_range_for(locale)
+    in_script? = codepoint in script_range
+    length = run_length(string, script_range, in_script?, 0, nil)
+
+    kind =
+      if in_script? do
+        :dict
+      else
+        :other
+      end
+
+    {kind, binary_part(string, 0, length),
+     binary_part(string, length, byte_size(string) - length)}
+  end
+
+  def leading_run(<<byte, rest::binary>>, _locale) do
+    {:invalid, <<byte>>, rest}
+  end
+
+  defp run_length(
+         <<codepoint::utf8, rest::binary>> = string,
+         script_range,
+         in_script?,
+         length,
+         previous
+       ) do
+    if same_run?(codepoint, previous, script_range, in_script?) do
+      length = length + byte_size(string) - byte_size(rest)
+      run_length(rest, script_range, in_script?, length, codepoint)
+    else
+      run_end(string, script_range, in_script?, length)
+    end
+  end
+
+  # The end of the string, or a byte that is not valid UTF-8, ends the run.
+  defp run_length(_string, _script_range, _in_script?, length, _previous) do
+    length
+  end
+
+  # A combining mark of the script after other text attaches to the character
+  # before it (UAX #29 WB4), so it stays in the run of other text, except after
+  # CR, LF or Newline, where the rules allow a break before it (WB3a).
+  defp same_run?(codepoint, _previous, script_range, true) do
+    codepoint in script_range
+  end
+
+  defp same_run?(codepoint, previous, script_range, false) do
+    codepoint not in script_range or attached_mark?(codepoint, previous)
+  end
+
+  defp attached_mark?(codepoint, previous) do
+    Dictionary.word_extend?(codepoint) and not Dictionary.word_newline?(previous)
+  end
+
+  defp run_end(string, script_range, true, length) do
+    run_start? = &(&1 in script_range and not Dictionary.word_extend?(&1))
+    length + extend_length(string, 0, false, run_start?)
+  end
+
+  defp run_end(_string, _script_range, false, length) do
+    length
+  end
+
+  # The length in bytes of the Extend, Format and ZWJ characters that start
+  # the string. A ZWJ joins the pictograph after it (UAX #29 WB3c), and from
+  # that pictograph the word rules decide how far the word runs, up to the
+  # start of a run that `run_start?` says the dictionary segments.
+  defp extend_length(<<codepoint::utf8, rest::binary>> = string, length, after_zwj?, run_start?) do
+    codepoint
+    |> extend_kind(after_zwj?)
+    |> extend_step(codepoint, string, rest, length, run_start?)
+  end
+
+  defp extend_length(_string, length, _after_zwj?, _run_start?) do
+    length
+  end
+
+  defp extend_kind(codepoint, true) do
+    if Dictionary.extended_pictographic?(codepoint) do
+      :joined
+    else
+      extend_kind(codepoint, false)
+    end
+  end
+
+  defp extend_kind(codepoint, false) do
+    if Dictionary.word_extend?(codepoint) do
+      :extend
+    else
+      :stop
+    end
+  end
+
+  defp extend_step(:extend, codepoint, string, rest, length, run_start?) do
+    length = length + byte_size(string) - byte_size(rest)
+    extend_length(rest, length, codepoint == @zwj, run_start?)
+  end
+
+  defp extend_step(:joined, _codepoint, string, _rest, length, run_start?) do
+    length + joined_length(string, run_start?)
+  end
+
+  defp extend_step(:stop, _codepoint, _string, _rest, length, _run_start?) do
+    length
+  end
+
+  # The word the rules make from a pictograph joined by a ZWJ, cut before the
+  # first character that starts a dictionary run. A cut can leave a separator
+  # the rules joined only because a digit followed (`1,` of `1,๑`), so the
+  # rules segment the cut text again and their first word is taken. That word
+  # depends on nothing after it, so segmenting the run once more agrees.
+  defp joined_length(string, run_start?) do
+    case Word.next(string) do
+      {segment, _rest} -> cut_word_length(segment, run_start?)
+      nil -> 0
+    end
+  end
+
+  defp cut_word_length(segment, run_start?) do
+    cut = binary_part(segment, 0, length_before_run(segment, run_start?))
+
+    case Word.next(cut) do
+      {word, _rest} -> byte_size(word)
+      nil -> 0
+    end
+  end
+
+  defp length_before_run(<<_codepoint::utf8, rest::binary>> = segment, run_start?) do
+    first_length = byte_size(segment) - byte_size(rest)
+    first_length + bytes_before_run(rest, run_start?, 0)
+  end
+
+  defp length_before_run(segment, _run_start?) do
+    byte_size(segment)
+  end
+
+  defp bytes_before_run(<<codepoint::utf8, rest::binary>> = string, run_start?, length) do
+    if run_start?.(codepoint) do
+      length
+    else
+      bytes_before_run(rest, run_start?, length + byte_size(string) - byte_size(rest))
+    end
+  end
+
+  defp bytes_before_run(string, _run_start?, length) do
+    length + byte_size(string)
+  end
+
+  @doc false
+  # The Extend, Format and ZWJ characters that start the string, with what a
+  # ZWJ joins (see `extend_length/4`), and the rest.
+  @spec leading_extend(String.t(), (non_neg_integer() -> boolean())) :: {String.t(), String.t()}
+  def leading_extend(string, run_start?) do
+    length = extend_length(string, 0, false, run_start?)
+    {binary_part(string, 0, length), binary_part(string, length, byte_size(string) - length)}
+  end
+
+  # The pieces `leading_run/2` reads, in order, as `{kind, run}`.
+  defp runs("", _locale) do
+    []
+  end
+
+  defp runs(string, locale) do
+    {kind, run, rest} = leading_run(string, locale)
+    [{kind, run} | runs(rest, locale)]
+  end
+
   # Segment a single run of dictionary-script characters, leaving very
   # short runs intact.
   defp split_dict_segment(segment, dict_locale, locale) do
+    {letters, extend} = split_trailing_extend(segment, locale)
+
+    letters
+    |> split_dict_letters(dict_locale, locale)
+    |> attach_to_last(extend)
+  end
+
+  # A run is characters of the script followed by the Extend, Format and ZWJ
+  # characters it took on, which may include marks of the script again. What
+  # starts at the first character outside the script is not looked up in the
+  # dictionary; it joins the last word.
+  defp split_trailing_extend(segment, locale) do
+    letters_size = script_prefix_size(segment, script_range_for(locale), 0)
+
+    {binary_part(segment, 0, letters_size),
+     binary_part(segment, letters_size, byte_size(segment) - letters_size)}
+  end
+
+  defp script_prefix_size(<<codepoint::utf8, rest::binary>> = string, script_range, size) do
+    if codepoint in script_range do
+      script_prefix_size(rest, script_range, size + byte_size(string) - byte_size(rest))
+    else
+      size
+    end
+  end
+
+  defp script_prefix_size(_string, _script_range, size) do
+    size
+  end
+
+  defp attach_to_last(segments, "") do
+    segments
+  end
+
+  defp attach_to_last(segments, extend) do
+    {last, init} = List.pop_at(segments, -1)
+    init ++ [last <> extend]
+  end
+
+  defp split_dict_letters(segment, dict_locale, locale) do
     codepoints = String.to_charlist(segment)
     len = length(codepoints)
 
@@ -219,52 +450,6 @@ defmodule Unicode.String.DictionaryBreak do
 
   defp script_range_for(_) do
     0..0
-  end
-
-  # Partition a string into consecutive runs of target-script
-  # characters and non-target-script characters.
-  defp partition_by_script(string, script_range) do
-    string
-    |> String.to_charlist()
-    |> Enum.chunk_while(
-      {:init, []},
-      fn cp, {prev_type, acc} ->
-        type =
-          if cp in script_range do
-            :dict
-          else
-            :other
-          end
-
-        case prev_type do
-          :init ->
-            {:cont, {type, [cp]}}
-
-          ^type ->
-            {:cont, {type, [cp | acc]}}
-
-          _ ->
-            segment =
-              acc
-              |> Enum.reverse()
-              |> List.to_string()
-
-            {:cont, {prev_type, segment}, {type, [cp]}}
-        end
-      end,
-      fn
-        {:init, []} ->
-          {:cont, []}
-
-        {type, acc} ->
-          segment =
-            acc
-            |> Enum.reverse()
-            |> List.to_string()
-
-          {:cont, {type, segment}, []}
-      end
-    )
   end
 
   # ── Core algorithm ──────────────────────────────────────────

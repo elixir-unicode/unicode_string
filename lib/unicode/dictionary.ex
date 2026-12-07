@@ -197,8 +197,11 @@ defmodule Unicode.String.Dictionary do
     {before_run, from_run}
   end
 
+  # A character of the dictionary's script that is Extend, such as the
+  # halfwidth voiced sound marks, attaches to the character before it (UAX #29
+  # WB4), so it does not start a run after other text.
   defp bytes_before_dictionary_run(<<codepoint::utf8, rest::binary>> = string, dictionary, bytes) do
-    if dictionary_script?(codepoint, dictionary) do
+    if run_start?(codepoint, dictionary, bytes) do
       bytes
     else
       bytes_before_dictionary_run(rest, dictionary, bytes + byte_size(string) - byte_size(rest))
@@ -209,6 +212,53 @@ defmodule Unicode.String.Dictionary do
   # dictionary script run left to split at.
   defp bytes_before_dictionary_run(string, _dictionary, bytes) do
     bytes + byte_size(string)
+  end
+
+  @doc false
+  # Whether a character attaches to the one before it in word breaking: Extend,
+  # Format or ZWJ (UAX #29 WB4).
+  @spec word_extend?(non_neg_integer()) :: boolean()
+  def word_extend?(codepoint)
+      when Unicode.Set.match?(codepoint, "[[:WB=Extend:][:WB=Format:][:WB=ZWJ:]]") do
+    true
+  end
+
+  def word_extend?(codepoint) when is_integer(codepoint) do
+    false
+  end
+
+  @doc false
+  # Whether a ZWJ before this character joins it to what precedes the ZWJ
+  # (UAX #29 WB3c).
+  @spec extended_pictographic?(non_neg_integer()) :: boolean()
+  def extended_pictographic?(codepoint)
+      when Unicode.Set.match?(codepoint, "[:Extended_Pictographic:]") do
+    true
+  end
+
+  def extended_pictographic?(codepoint) when is_integer(codepoint) do
+    false
+  end
+
+  @doc false
+  # Whether word breaking allows a break after this character even before an
+  # Extend, Format or ZWJ character: CR, LF or Newline (UAX #29 WB3a).
+  @spec word_newline?(non_neg_integer() | nil) :: boolean()
+  def word_newline?(codepoint)
+      when Unicode.Set.match?(codepoint, "[[:WB=CR:][:WB=LF:][:WB=Newline:]]") do
+    true
+  end
+
+  def word_newline?(_codepoint) do
+    false
+  end
+
+  defp run_start?(codepoint, dictionary, 0) do
+    dictionary_script?(codepoint, dictionary)
+  end
+
+  defp run_start?(codepoint, dictionary, _bytes) do
+    dictionary_script?(codepoint, dictionary) and not word_extend?(codepoint)
   end
 
   # These are called for every character of a dictionary script run so they

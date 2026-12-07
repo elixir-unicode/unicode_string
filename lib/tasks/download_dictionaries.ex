@@ -64,9 +64,9 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   * `UNICODE_STRING_HTTP_CONNECTION_TIMEOUT` is the number of milliseconds
     allowed to connect. The default is #{@unicode_default_connection_timeout}.
 
-  * `UNICODE_STRING_UNSAFE_HTTPS`, when set to anything other than `FALSE` or
-    `NIL`, turns off certificate verification. `UNICODE_UNSAFE_HTTPS` is read
-    when it is not set.
+  * `UNICODE_STRING_UNSAFE_HTTPS`, when set to anything other than an empty
+    string, `false` or `nil` in any case, turns off certificate verification.
+    `UNICODE_UNSAFE_HTTPS` is read when it is not set or is empty.
 
   * `HTTPS_PROXY` or `https_proxy` is the proxy to download through.
 
@@ -79,6 +79,7 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
   @doc false
   def run(_arguments) do
+    check_timeouts()
     Application.ensure_all_started(:inets)
     Application.ensure_all_started(:ssl)
 
@@ -214,7 +215,7 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   set to anything other than an empty string, `FALSE`, `false`,
   `nil` or `NIL` then no peer verification of certificates
   is performed. `UNICODE_UNSAFE_HTTPS` is read when it is not
-  set. Setting either is not recommended but may be required
+  set or is empty. Setting either is not recommended but may be required
   where peer verification fails for unidentified reasons.
   Please [open an issue](https://github.com/elixir-unicode/unicode_string/issues)
   if this occurs.
@@ -341,7 +342,7 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   set to anything other than an empty string, `FALSE`, `false`,
   `nil` or `NIL` then no peer verification of certificates
   is performed. `UNICODE_UNSAFE_HTTPS` is read when it is not
-  set. Setting either is not recommended but may be required
+  set or is empty. Setting either is not recommended but may be required
   where peer verification fails for unidentified reasons.
   Please [open an issue](https://github.com/elixir-unicode/unicode_string/issues)
   if this occurs.
@@ -415,16 +416,22 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     get_with_headers({url, []}, options)
   end
 
+  def get_with_headers({url, headers}, options)
+      when is_binary(url) and is_list(headers) and is_list(options) do
+    hostname = String.to_charlist(URI.parse(url).host)
+
+    case http_opts(hostname, options) do
+      {:ok, http_options} -> request(String.to_charlist(url), headers, http_options, options)
+      {:error, _reason} = error -> error
+    end
+  end
+
   # Dispatches on the full range of `:httpc` success and failure shapes;
   # the branch count reflects the HTTP result space, not incidental nesting.
   # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
-  def get_with_headers({url, headers}, options)
-      when is_binary(url) and is_list(headers) and is_list(options) do
+  defp request(url, headers, http_options, options) do
     require Logger
 
-    hostname = String.to_charlist(URI.parse(url).host)
-    url = String.to_charlist(url)
-    http_options = http_opts(hostname, options)
     https_proxy = https_proxy(options)
 
     if https_proxy do
@@ -490,6 +497,15 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
         )
 
         {:error, :timeout}
+
+      # Any other failure, such as `:socket_closed_remotely`.
+      {:error, reason} ->
+        Logger.bare_log(
+          :error,
+          "Failed to download #{inspect(url)}. Error #{inspect(reason)}"
+        )
+
+        {:error, reason}
     end
   end
 
@@ -562,17 +578,20 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   end
 
   defp http_opts(hostname, options) do
-    default_timeout = milliseconds_from_env(@unicode_http_timeout, @unicode_default_timeout)
+    with {:ok, default_timeout} <-
+           milliseconds_from_env(@unicode_http_timeout, @unicode_default_timeout),
+         {:ok, default_connection_timeout} <-
+           milliseconds_from_env(
+             @unicode_http_connection_timeout,
+             @unicode_default_connection_timeout
+           ) do
+      verify_peer? = Keyword.get(options, :verify_peer, true)
+      ssl_options = https_ssl_opts(hostname, verify_peer?)
+      timeout = Keyword.get(options, :timeout, default_timeout)
+      connection_timeout = Keyword.get(options, :connection_timeout, default_connection_timeout)
 
-    default_connection_timeout =
-      milliseconds_from_env(@unicode_http_connection_timeout, @unicode_default_connection_timeout)
-
-    verify_peer? = Keyword.get(options, :verify_peer, true)
-    ssl_options = https_ssl_opts(hostname, verify_peer?)
-    timeout = Keyword.get(options, :timeout, default_timeout)
-    connection_timeout = Keyword.get(options, :connection_timeout, default_connection_timeout)
-
-    [timeout: timeout, connect_timeout: connection_timeout, ssl: ssl_options]
+      {:ok, [timeout: timeout, connect_timeout: connection_timeout, ssl: ssl_options]}
+    end
   end
 
   @doc false
@@ -649,11 +668,22 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   end
 
   # Certificates are verified unless the unsafe variable is set to something
-  # other than an empty string, `FALSE` or `NIL`.
+  # other than `FALSE` or `NIL`. An empty variable counts as unset, so the
+  # former name is still read.
   @doc false
   def secure_ssl? do
-    value = System.get_env(@unicode_unsafe_https) || System.get_env(@legacy_unicode_unsafe_https)
+    value = present_env(@unicode_unsafe_https) || present_env(@legacy_unicode_unsafe_https)
     not unsafe_value?(value)
+  end
+
+  defp present_env(name) do
+    value = System.get_env(name)
+
+    if is_nil(value) or String.trim(value) == "" do
+      nil
+    else
+      value
+    end
   end
 
   defp unsafe_value?(nil) do
@@ -670,11 +700,29 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
     case Integer.parse(String.trim(value)) do
       {milliseconds, ""} when milliseconds > 0 ->
-        milliseconds
+        {:ok, milliseconds}
 
       _other ->
-        Mix.raise("#{name} must be a positive number of milliseconds, found #{inspect(value)}")
+        {:error, {:invalid_milliseconds, name, value}}
     end
+  end
+
+  # The task stops before downloading anything when a timeout is malformed.
+  defp check_timeouts do
+    for {name, default} <- [
+          {@unicode_http_timeout, @unicode_default_timeout},
+          {@unicode_http_connection_timeout, @unicode_default_connection_timeout}
+        ] do
+      check_timeout(milliseconds_from_env(name, default))
+    end
+  end
+
+  defp check_timeout({:ok, milliseconds}) do
+    milliseconds
+  end
+
+  defp check_timeout({:error, {:invalid_milliseconds, name, value}}) do
+    Mix.raise("#{name} must be a positive number of milliseconds, found #{inspect(value)}")
   end
 
   defp https_proxy(options) do

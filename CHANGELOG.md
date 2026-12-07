@@ -2,7 +2,7 @@
 
 ## Unicode String v2.4.4
 
-This is the changelog for Unicode String v2.4.4, not yet released.
+This is the changelog for Unicode String v2.4.4 released on December 7th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
 
 ### Changes
 
@@ -18,7 +18,15 @@ This is the changelog for Unicode String v2.4.4, not yet released.
 
 * `Unicode.String.break/2` and `break?/2` agree with `split/2` where a dictionary chooses the boundaries: word breaks in a dictionary locale, and line breaks in Thai, Lao, Khmer and Burmese text in any locale. They had applied the rules alone there.
 
-* `UNICODE_UNSAFE_HTTPS=false` turned off certificate verification in the download task and `true` left it on. `UNICODE_STRING_UNSAFE_HTTPS`, or the former name when it is not set, now turns verification off only when set to a true value.
+* `Unicode.String.stream/2` and `splitter/2` segment Thai, Lao, Khmer and Burmese words one script run at a time, as `split/2` does, and `next/2` applies the line break dictionary pass, which it had skipped. `next/2` documents that a call starting inside such a run can still choose a different boundary.
+
+* Word segmentation in a dictionary locale keeps each Extend, Format or ZWJ character with the character before it, and a pictograph with the ZWJ before it, as UAX #29 requires. A combining mark, such as the voiced sound mark of a decomposed Katakana letter, or a joiner after a Thai, Chinese or Japanese word had become a word of its own.
+
+* `Unicode.String.next/2`'s `@spec` and documentation name the `{segment, rest}` tuple it returns, and `nil` for an empty string.
+
+* `UNICODE_UNSAFE_HTTPS=false` turned off certificate verification in the download task and `true` left it on. `UNICODE_STRING_UNSAFE_HTTPS`, or the former name when it is unset or empty, now turns verification off only when set to something other than `false` or `nil`, as documented.
+
+* The download task's `get/2` returns `{:error, reason}` for any `:httpc` failure, such as a dropped connection, and for a malformed timeout, where it had raised.
 
 ## Unicode String v2.4.3
 

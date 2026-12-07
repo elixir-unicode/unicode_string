@@ -114,11 +114,15 @@ defmodule Unicode.String.Break do
     to_op(G.break?(string_before, string_after))
   end
 
-  # With a dictionary loaded, word breaks in a dictionary script are chosen by
-  # the dictionary for the whole run, so the answer is read from a split.
+  # With a dictionary loaded, `split/4` segments text holding a character of
+  # the dictionary's script run by run, so the answer is read from a split. The
+  # word rules look past the neighbouring characters (across a number's
+  # separator, past combining marks and joiners), so the test is whether the
+  # text holds such a character at all, not whether one is beside the position.
+  # Text with none takes the rules at this position.
   defp break_op(:word_break, string_before, string_after, locale, options)
        when locale in @dictionary_locales do
-    if Dictionary.loaded?(locale) do
+    if use_word_dictionary?(string_before, string_after, locale) do
       split_break_op(string_before, string_after, locale, :word, options)
     else
       to_op(W.break?(string_before, string_after))
@@ -135,9 +139,10 @@ defmodule Unicode.String.Break do
   end
 
   # Line breaking adds the dictionary pass for Thai, Lao, Khmer and Burmese in
-  # every locale, so text that may hold one of those scripts is read from a split.
+  # every locale. It only ever adds a break inside a run of one of those
+  # scripts, so a position beside one of their characters is read from a split.
   defp break_op(:line_break, string_before, string_after, locale, options) do
-    if maybe_dictionary_script?(string_before) or maybe_dictionary_script?(string_after) do
+    if line_dictionary_neighbour?(string_before, string_after) do
       split_break_op(string_before, string_after, locale, :line, options)
     else
       to_op(L.break?(string_before, string_after, locale))
@@ -152,8 +157,101 @@ defmodule Unicode.String.Break do
     :no_break
   end
 
+  defp use_word_dictionary?(string_before, string_after, locale) do
+    Dictionary.loaded?(locale) and dictionary_text?(string_before, string_after, locale)
+  end
+
+  defp dictionary_text?(string_before, string_after, locale)
+       when locale in @lookahead_dictionary_locales do
+    script_character? = &DictionaryBreak.script_character?(&1, locale)
+
+    any_codepoint?(string_before, script_character?) or
+      any_codepoint?(string_after, script_character?)
+  end
+
+  defp dictionary_text?(string_before, string_after, locale) do
+    # `break_op/5` calls this only for the locales that have a dictionary, so
+    # this always resolves.
+    {:ok, dictionary} = Dictionary.dictionary_locale(locale)
+    cjk_character? = &Dictionary.dictionary_script?(&1, dictionary)
+    any_codepoint?(string_before, cjk_character?) or any_codepoint?(string_after, cjk_character?)
+  end
+
+  # Whether any code point of the string satisfies the test. A byte that is not
+  # valid UTF-8 is passed over.
+  defp any_codepoint?(<<codepoint::utf8, rest::binary>>, test) do
+    test.(codepoint) or any_codepoint?(rest, test)
+  end
+
+  defp any_codepoint?(<<_byte, rest::binary>>, test) do
+    any_codepoint?(rest, test)
+  end
+
+  defp any_codepoint?(<<>>, _test) do
+    false
+  end
+
+  defp line_dictionary_neighbour?(string_before, string_after) do
+    line_script_character?(last_codepoint(string_before)) or
+      line_script_character?(first_codepoint(string_after))
+  end
+
+  defp line_script_character?(nil) do
+    false
+  end
+
+  defp line_script_character?(codepoint) do
+    Enum.any?(@dict_line_scripts, fn {_locale, range} -> codepoint in range end)
+  end
+
+  defp first_codepoint(<<codepoint::utf8, _rest::binary>>) do
+    codepoint
+  end
+
+  defp first_codepoint(_string) do
+    nil
+  end
+
+  # The last code point is in the final four bytes at most, so only those are
+  # read, whatever the length of the string.
+  defp last_codepoint(string) do
+    size = byte_size(string)
+
+    Enum.find_value(1..min(4, size)//1, fn length ->
+      decode_codepoint(binary_part(string, size - length, length))
+    end)
+  end
+
+  defp decode_codepoint(<<codepoint::utf8>>) do
+    codepoint
+  end
+
+  defp decode_codepoint(_bytes) do
+    nil
+  end
+
   # Whether `split/4` puts a boundary between `string_before` and `string_after`,
   # so `break/4` answers as `split/4` does wherever a dictionary is involved.
+  # The line dictionary pass runs over each rule-based segment and only adds
+  # breaks, so only the rule segment holding the position goes to it.
+  defp split_break_op(string_before, string_after, locale, :line, _options) do
+    string = string_before <> string_after
+
+    string
+    |> L.split(locale)
+    |> piece_break_op(byte_size(string_before), 0, &dict_subsplit_line/1)
+  end
+
+  # `split/4` segments each run of Thai, Lao, Khmer or Burmese, and each run
+  # of anything else, on its own, so only the run holding the position is
+  # segmented.
+  defp split_break_op(string_before, string_after, locale, :word = break, options)
+       when locale in @lookahead_dictionary_locales do
+    string = string_before <> string_after
+    options = Keyword.delete(options, :trim)
+    run_break_op(string, byte_size(string_before), 0, locale, break, options)
+  end
+
   defp split_break_op(string_before, string_after, locale, break, options) do
     string = string_before <> string_after
     options = Keyword.delete(options, :trim)
@@ -161,6 +259,61 @@ defmodule Unicode.String.Break do
     string
     |> split(locale, break, options)
     |> boundary_at?(byte_size(string_before), 0)
+    |> to_op()
+  end
+
+  defp piece_break_op(_pieces, position, offset, _segmenter) when offset == position do
+    :break
+  end
+
+  defp piece_break_op([piece | rest], position, offset, segmenter) do
+    size = byte_size(piece)
+
+    if offset + size > position do
+      piece
+      |> segmenter.()
+      |> boundary_at?(position - offset, 0)
+      |> to_op()
+    else
+      piece_break_op(rest, position, offset + size, segmenter)
+    end
+  end
+
+  defp piece_break_op([], _position, _offset, _segmenter) do
+    :break
+  end
+
+  defp run_break_op(_string, position, offset, _locale, _break, _options)
+       when offset == position do
+    :break
+  end
+
+  # Runs before the one holding the position are only measured, not segmented.
+  defp run_break_op(string, position, offset, locale, break, options) do
+    {kind, run, rest} = DictionaryBreak.leading_run(string, locale)
+    size = byte_size(run)
+
+    if offset + size > position do
+      run_position_op(kind, run, position - offset, locale, break, options)
+    else
+      run_break_op(rest, position, offset + size, locale, break, options)
+    end
+  end
+
+  # A run of the dictionary's script is segmented by the dictionary. Any other
+  # run is segmented by the word rules applied to that run alone, so the rules
+  # at the position within the run give the answer without segmenting it.
+  defp run_position_op(:other, run, position, _locale, _break, _options) do
+    run_before = binary_part(run, 0, position)
+    run_after = binary_part(run, position, byte_size(run) - position)
+    to_op(W.break?(run_before, run_after))
+  end
+
+  defp run_position_op(_kind, run, position, locale, break, options) do
+    {segments, _rest} = next_run_segments(run, locale, break, options)
+
+    segments
+    |> boundary_at?(position, 0)
     |> to_op()
   end
 
@@ -272,8 +425,39 @@ defmodule Unicode.String.Break do
     |> stream_reject_white_space(options)
   end
 
+  # The lookahead dictionary breaker chooses boundaries over a whole script
+  # run, so the stream segments one run at a time, as `split/4` does, rather
+  # than restarting the breaker after every word.
+  def splitter(string, locale, :word = break, options)
+      when locale in @lookahead_dictionary_locales do
+    if Dictionary.loaded?(locale) do
+      string
+      |> Stream.unfold(&next_run_segments(&1, locale, break, options))
+      |> Stream.flat_map(& &1)
+    else
+      Stream.unfold(string, &next(&1, locale, break, options))
+    end
+  end
+
   def splitter(string, locale, break, options) do
     Stream.unfold(string, &next(&1, locale, break, options))
+  end
+
+  defp next_run_segments("", _locale, _break, _options) do
+    nil
+  end
+
+  defp next_run_segments(string, locale, break, options) do
+    case DictionaryBreak.leading_run(string, locale) do
+      {:invalid, byte, rest} ->
+        {[byte], rest}
+
+      {:dict, run, rest} ->
+        {DictionaryBreak.split_with_fallback(run, locale, &[&1]), rest}
+
+      {:other, run, rest} ->
+        {split_segment(run, locale, break, options), rest}
+    end
   end
 
   # Standard rule-based line-break split (the path used before the
@@ -439,6 +623,18 @@ defmodule Unicode.String.Break do
     nil
   end
 
+  # Thai, Lao, Khmer and Burmese are segmented by the lookahead dictionary
+  # breaker in `split/4`, one script run at a time, so `next/4` takes the
+  # first segment of the first run as `split/4` would.
+  def next(string, locale, :word = break, options)
+      when locale in @lookahead_dictionary_locales do
+    if Dictionary.loaded?(locale) do
+      next_word_by_lookahead(string, locale, break, options)
+    else
+      next_by_rules(string, locale, break, options)
+    end
+  end
+
   def next(string, locale, :word = break, options)
       when locale in @dictionary_locales do
     # The guard restricts `locale` to the locales that have a dictionary, so
@@ -455,8 +651,57 @@ defmodule Unicode.String.Break do
     end
   end
 
+  # `split/4` runs the dictionary pass over each rule-based line segment, so
+  # `next/4` runs it over the first one.
+  def next(string, locale, :line = break, options) when is_binary(string) do
+    string
+    |> next_by_rules(locale, break, options)
+    |> first_dictionary_line_part()
+  end
+
   def next(string, locale, break, options) when break in @break_keys and is_binary(string) do
     next_by_rules(string, locale, break, options)
+  end
+
+  defp next_word_by_lookahead(string, locale, break, options) do
+    case DictionaryBreak.leading_run(string, locale) do
+      {:invalid, byte, rest} ->
+        {byte, rest}
+
+      {:dict, run, rest} ->
+        first_dictionary_word(DictionaryBreak.split_with_fallback(run, locale, &[&1]), run, rest)
+
+      {:other, run, rest} ->
+        next_other_run(run, rest, locale, break, options)
+    end
+  end
+
+  defp first_dictionary_word([word | others], _run, rest) do
+    {word, Enum.join(others) <> rest}
+  end
+
+  defp first_dictionary_word([], run, rest) do
+    {run, rest}
+  end
+
+  # The rules segment a run that is not in the dictionary's script on its own,
+  # as `split/4` does, and the rest of the string follows it.
+  defp next_other_run(run, rest, locale, break, options) do
+    case next_by_rules(run, locale, break, options) do
+      {segment, run_rest} -> {segment, run_rest <> rest}
+      nil -> next(rest, locale, break, options)
+    end
+  end
+
+  defp first_dictionary_line_part(nil) do
+    nil
+  end
+
+  defp first_dictionary_line_part({segment, rest}) do
+    case dict_subsplit_line(segment) do
+      [part | [_ | _] = others] -> {part, Enum.join(others) <> rest}
+      _whole -> {segment, rest}
+    end
   end
 
   # A dictionary only knows how to segment the script(s) it covers. Applying it
@@ -478,7 +723,9 @@ defmodule Unicode.String.Break do
          options
        ) do
     if Dictionary.dictionary_script?(char, dictionary) do
-      next_dict({<<char::utf8>>, rest}, dictionary, options)
+      {<<char::utf8>>, rest}
+      |> next_dict(dictionary, options)
+      |> attach_leading_extend(dictionary)
     else
       string
       |> break_pair(locale, break, options)
@@ -489,6 +736,16 @@ defmodule Unicode.String.Break do
   # Not valid UTF-8. Leave it to the standard rules to deal with.
   defp word_pair_with_dictionary(string, _dictionary, locale, break, options) do
     break_pair(string, locale, break, options)
+  end
+
+  # Extend, Format and ZWJ characters attach to the character before them
+  # (UAX #29 WB4), so a dictionary word takes those that follow it.
+  defp attach_leading_extend({segment, rest}, dictionary) do
+    run_start? =
+      &(Dictionary.dictionary_script?(&1, dictionary) and not Dictionary.word_extend?(&1))
+
+    {extend, rest} = DictionaryBreak.leading_extend(rest, run_start?)
+    {segment <> extend, rest}
   end
 
   # A rule such as WB13b (`$ExtendNumLet × $Katakana`) can carry a segment past
