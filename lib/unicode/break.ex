@@ -114,6 +114,17 @@ defmodule Unicode.String.Break do
     to_op(G.break?(string_before, string_after))
   end
 
+  # With a dictionary loaded, word breaks in a dictionary script are chosen by
+  # the dictionary for the whole run, so the answer is read from a split.
+  defp break_op(:word_break, string_before, string_after, locale, options)
+       when locale in @dictionary_locales do
+    if Dictionary.loaded?(locale) do
+      split_break_op(string_before, string_after, locale, :word, options)
+    else
+      to_op(W.break?(string_before, string_after))
+    end
+  end
+
   defp break_op(:word_break, string_before, string_after, _locale, _options) do
     to_op(W.break?(string_before, string_after))
   end
@@ -123,8 +134,14 @@ defmodule Unicode.String.Break do
     to_op(S.break?(string_before, string_after, locale, suppressions))
   end
 
-  defp break_op(:line_break, string_before, string_after, locale, _options) do
-    to_op(L.break?(string_before, string_after, locale))
+  # Line breaking adds the dictionary pass for Thai, Lao, Khmer and Burmese in
+  # every locale, so text that may hold one of those scripts is read from a split.
+  defp break_op(:line_break, string_before, string_after, locale, options) do
+    if maybe_dictionary_script?(string_before) or maybe_dictionary_script?(string_after) do
+      split_break_op(string_before, string_after, locale, :line, options)
+    else
+      to_op(L.break?(string_before, string_after, locale))
+    end
   end
 
   defp to_op(true) do
@@ -133,6 +150,34 @@ defmodule Unicode.String.Break do
 
   defp to_op(false) do
     :no_break
+  end
+
+  # Whether `split/4` puts a boundary between `string_before` and `string_after`,
+  # so `break/4` answers as `split/4` does wherever a dictionary is involved.
+  defp split_break_op(string_before, string_after, locale, break, options) do
+    string = string_before <> string_after
+    options = Keyword.delete(options, :trim)
+
+    string
+    |> split(locale, break, options)
+    |> boundary_at?(byte_size(string_before), 0)
+    |> to_op()
+  end
+
+  defp boundary_at?(_segments, position, offset) when offset == position do
+    true
+  end
+
+  defp boundary_at?(_segments, position, offset) when offset > position do
+    false
+  end
+
+  defp boundary_at?([], _position, _offset) do
+    false
+  end
+
+  defp boundary_at?([segment | rest], position, offset) do
+    boundary_at?(rest, position, offset + byte_size(segment))
   end
 
   ## ---- split / next dispatch -------------------------------------------

@@ -86,7 +86,7 @@ Text containing no dictionary script skips the pass entirely, at the cost of a s
 
 ## Testing a single position
 
-If you are implementing your own layout loop, `break?/2` answers whether a break is permitted at one position without segmenting the whole string:
+If you are implementing your own layout loop, `break?/2` answers whether a break is permitted at one position, and agrees with `split/2`. It applies the rules at that position alone, except in text that may hold Thai, Lao, Khmer or Burmese: there the dictionary pass chooses boundaries for a whole run, so `break?/2` segments the text to answer:
 
 ```elixir
 iex> Unicode.String.break?({"a ", "b"}, break: :line)

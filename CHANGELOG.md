@@ -8,6 +8,8 @@ This is the changelog for Unicode String v2.4.4, not yet released.
 
 * `Unicode.String.break/2` and `Unicode.String.splitter/2` segment by the standard rules when a dictionary has not been downloaded, as `split/2` already did, rather than returning `{:error, reason}`, so `break?/2` no longer raises. For Chinese and Japanese this had refused every break type, graphemes included.
 
+* `Unicode.String.break/2` and `break?/2` agree with `split/2` where a dictionary chooses the boundaries: word breaks in a dictionary locale, and line breaks in Thai, Lao, Khmer and Burmese text in any locale. They had applied the rules alone there.
+
 ## Unicode String v2.4.3
 
 This is the changelog for Unicode String v2.4.3 released on December 7th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
