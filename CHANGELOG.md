@@ -1,5 +1,13 @@
 # Changelog
 
+## Unicode String v2.4.4
+
+This is the changelog for Unicode String v2.4.4, not yet released.
+
+### Bug Fixes
+
+* `Unicode.String.break/2` and `Unicode.String.splitter/2` segment by the standard rules when a dictionary has not been downloaded, as `split/2` already did, rather than returning `{:error, reason}`, so `break?/2` no longer raises. For Chinese and Japanese this had refused every break type, graphemes included.
+
 ## Unicode String v2.4.3
 
 This is the changelog for Unicode String v2.4.3 released on December 7th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)

@@ -298,8 +298,7 @@ defmodule Unicode.String do
     break = Keyword.get(options, :break, @default_break)
 
     with {:ok, break} <- validate(:break, break),
-         {:ok, locale} <- segmentation_locale_from_options(break, options),
-         {:ok, _dictionary} <- Dictionary.ensure_dictionary_loaded_if_available(locale) do
+         {:ok, locale} <- segmentation_locale_from_options(break, options) do
       Break.break({string_before, string_after}, locale, break, options)
     end
   end
@@ -358,8 +357,7 @@ defmodule Unicode.String do
     break = Keyword.get(options, :break, @default_break)
 
     with {:ok, break} <- validate(:break, break),
-         {:ok, locale} <- segmentation_locale_from_options(break, options),
-         {:ok, _dictionary} <- Dictionary.ensure_dictionary_loaded_if_available(locale) do
+         {:ok, locale} <- segmentation_locale_from_options(break, options) do
       Break.splitter(string, locale, break, options)
     end
   end
