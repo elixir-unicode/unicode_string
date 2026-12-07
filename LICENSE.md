@@ -22,7 +22,7 @@ Unicode String redistributes data files published by Unicode, Inc.:
 
 * `priv/pri555/` — the grapheme, word, sentence and line break state machine tables published with [PRI #555](https://www.unicode.org/review/pri555/), from which the break engines are generated.
 
-The conformance test data under `test/support/test_data/` is taken from the Unicode Character Database (`*_break_test.txt`) and from ICU (`icu_rbbitst.txt`) under the same license; it is not part of the Hex package. The word break dictionaries downloaded by `mix unicode.string.download.dictionaries` come from ICU under the same license and are not part of the Hex package either.
+The conformance test data under `test/support/test_data/` is taken from the Unicode Character Database (`*_break_test.txt`) and from ICU (`icu_rbbitst.txt`) under the same license; it is not part of the Hex package. The word and line break dictionaries downloaded by `mix unicode.string.download.dictionaries` come from ICU and are not part of the Hex package either. ICU's [LICENSE](https://github.com/unicode-org/icu/blob/release-79.1/LICENSE) gives their terms, including the separate terms of the Chinese and Japanese, Lao and Burmese word lists.
 
 ## Notice
 

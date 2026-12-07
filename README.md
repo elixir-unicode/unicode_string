@@ -32,7 +32,7 @@ The package can be installed by adding `:unicode_string` to your list of depende
 ```elixir
 def deps do
   [
-    {:unicode_string, "~> 2.4.3"}
+    {:unicode_string, "~> 2.4"}
   ]
 end
 ```
@@ -284,5 +284,5 @@ The full API documentation is on [HexDocs](https://hexdocs.pm/unicode_string).
 
 ## License
 
-Unicode String is released under the Apache License 2.0, and redistributes Unicode data under the Unicode License v3. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.3/LICENSE.md).
+Unicode String is released under the Apache License 2.0, and redistributes Unicode data under the Unicode License v3. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.4/LICENSE.md).
 
