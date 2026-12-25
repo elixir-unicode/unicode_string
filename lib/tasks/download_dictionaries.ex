@@ -8,6 +8,22 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
   @root_url "https://raw.githubusercontent.com/unicode-org/icu/#{@icu_release}/icu4c/source/data/brkitr/dictionaries"
 
+  # Each file in the ICU repository, the name it is kept under and its SHA-256
+  # at `@icu_release`. A file on disk with this hash is not fetched again, so
+  # the hashes must be updated whenever the release is.
+  @dictionaries [
+    {"thaidict.txt", "thai.txt",
+     "3166abde40c0f44ab91c28f5ce96d7d1472cb7882e1c0bda0a72f8f69dba4274"},
+    {"laodict.txt", "lao.txt",
+     "3c876934a3fa81031d2333525eafaca6a7c9f842e3b98f18c38880420afb5d36"},
+    {"khmerdict.txt", "khmer.txt",
+     "87bee2d17cd5148aa36957eb05409eefc124de8ad519b81b789298ef3e60b5d9"},
+    {"cjdict.txt", "chinese_japanese.txt",
+     "e73fd72048981d0cc13e9dc436a7eaba07ffb6eff58c8a59dc75c1df746663a0"},
+    {"burmesedict.txt", "burmese.txt",
+     "61d8abc3d9102b2f9bf0c9f44db0d7ab89b18172d8cd26832e4c83174bd8673b"}
+  ]
+
   @unicode_unsafe_https "UNICODE_STRING_UNSAFE_HTTPS"
   @legacy_unicode_unsafe_https "UNICODE_UNSAFE_HTTPS"
   @unicode_http_timeout "UNICODE_STRING_HTTP_TIMEOUT"
@@ -52,9 +68,15 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
 
       mix unicode.string.download.dictionaries
 
+  A file that is already there and is the one in the pinned release, checked by
+  its SHA-256 hash, is not fetched again. When all five are there the task makes
+  no network request. A file that is missing, incomplete, altered or from
+  another release is fetched. To fetch a file afresh, delete it first.
+
   The task exits with a non-zero status, naming each file, if any download or
-  write fails, so a CI or Docker build step stops rather than carrying on
-  without the dictionaries. Files that were downloaded are kept.
+  write fails, or if what was downloaded does not have the expected hash, so a
+  CI or Docker build step stops rather than carrying on without the
+  dictionaries. Files that were downloaded are kept.
 
   ### Environment variables
 
@@ -83,12 +105,40 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     Application.ensure_all_started(:inets)
     Application.ensure_all_started(:ssl)
 
-    failures =
-      required_files()
-      |> Enum.map(&download_file/1)
-      |> Enum.flat_map(&failure/1)
+    required_files()
+    |> fetch()
+    |> report_failures()
+  end
 
-    report_failures(failures)
+  # Fetches each `{url, destination, sha256}` whose destination does not
+  # already hold the expected contents, and returns the failures.
+  @doc false
+  def fetch(files) do
+    files
+    |> Enum.map(&fetch_file/1)
+    |> Enum.flat_map(&failure/1)
+  end
+
+  defp fetch_file({_url, destination, sha256} = file) do
+    if present?(destination, sha256) do
+      Logger.info("#{inspect(destination)} is already downloaded")
+      {:ok, destination}
+    else
+      download_file(file)
+    end
+  end
+
+  defp present?(destination, sha256) do
+    case File.read(destination) do
+      {:ok, contents} -> sha256(contents) == sha256
+      {:error, _reason} -> false
+    end
+  end
+
+  defp sha256(contents) do
+    :sha256
+    |> :crypto.hash(contents)
+    |> Base.encode16(case: :lower)
   end
 
   defp failure({:ok, _destination}) do
@@ -118,13 +168,9 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
   end
 
   defp required_files do
-    [
-      {Path.join(root_url(), "/thaidict.txt"), data_path("thai.txt")},
-      {Path.join(root_url(), "/laodict.txt"), data_path("lao.txt")},
-      {Path.join(root_url(), "/khmerdict.txt"), data_path("khmer.txt")},
-      {Path.join(root_url(), "/cjdict.txt"), data_path("chinese_japanese.txt")},
-      {Path.join(root_url(), "/burmesedict.txt"), data_path("burmese.txt")}
-    ]
+    for {source, file_name, sha256} <- @dictionaries do
+      {Path.join(root_url(), source), data_path(file_name), sha256}
+    end
   end
 
   @doc false
@@ -137,8 +183,9 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     @icu_release
   end
 
-  defp download_file({url, destination}) do
+  defp download_file({url, destination, sha256}) do
     with {:ok, body} <- download(url),
+         :ok <- verify(url, body, sha256),
          :ok <- write(url, destination, body) do
       Logger.info("Downloaded #{inspect(url)} to #{inspect(destination)}")
       {:ok, destination}
@@ -153,10 +200,35 @@ defmodule Mix.Tasks.Unicode.String.Download.Dictionaries do
     end
   end
 
+  defp verify(url, body, expected) do
+    actual = sha256(body)
+
+    if actual == expected do
+      :ok
+    else
+      {:error, url, {:unexpected_sha256, actual}}
+    end
+  end
+
+  # Written beside the destination and renamed over it, so an interrupted
+  # write never leaves part of a dictionary under its name. The process id
+  # keeps two runs at once from sharing a temporary file.
   defp write(url, destination, body) do
-    case File.write(destination, body) do
-      :ok -> :ok
-      {:error, reason} -> {:error, url, {:write, destination, reason}}
+    temporary = "#{Path.rootname(destination)}.#{System.pid()}.txt"
+
+    case write_and_rename(temporary, destination, body) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        File.rm(temporary)
+        {:error, url, {:write, destination, reason}}
+    end
+  end
+
+  defp write_and_rename(temporary, destination, body) do
+    with :ok <- File.write(temporary, body) do
+      File.rename(temporary, destination)
     end
   end
 

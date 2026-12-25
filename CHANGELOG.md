@@ -1,5 +1,13 @@
 # Changelog
 
+## Unicode String v2.4.5
+
+This is the changelog for Unicode String v2.4.5, not yet released.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
+
+### Bug Fixes
+
+* `mix unicode.string.download.dictionaries` fetches only the dictionaries that are missing or do not match the pinned ICU release by SHA-256, so it needs no network when all are present. A download with the wrong hash is an error.
+
 ## Unicode String v2.4.4
 
 This is the changelog for Unicode String v2.4.4 released on December 7th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)

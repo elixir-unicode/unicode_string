@@ -108,6 +108,99 @@ defmodule Unicode.String.DownloadDictionariesTest do
     :gen_tcp.close(listener)
   end
 
+  describe "fetch/1" do
+    @describetag :tmp_dir
+
+    test "makes no request for a file that is already downloaded", %{tmp_dir: directory} do
+      {base_url, requests} = start_server(%{"/thai.txt" => "from the server"})
+      destination = Path.join(directory, "thai.txt")
+      File.write!(destination, "words")
+
+      log =
+        capture_log(fn ->
+          assert Dictionaries.fetch([file(base_url, destination, "words")]) == []
+        end)
+
+      assert log =~ "already downloaded"
+      assert File.read!(destination) == "words"
+      assert requests.() == []
+    end
+
+    test "fetches only the files that are missing", %{tmp_dir: directory} do
+      {base_url, requests} = start_server(%{"/thai.txt" => "thai", "/lao.txt" => "lao"})
+      thai = Path.join(directory, "thai.txt")
+      lao = Path.join(directory, "lao.txt")
+      File.write!(thai, "thai")
+
+      capture_log(fn ->
+        files = [file(base_url, thai, "thai"), file(base_url, lao, "lao")]
+        assert Dictionaries.fetch(files) == []
+      end)
+
+      assert File.read!(lao) == "lao"
+      assert requests.() == ["/lao.txt"]
+      assert Enum.sort(File.ls!(directory)) == ["lao.txt", "thai.txt"]
+    end
+
+    test "replaces a truncated, empty or older file", %{tmp_dir: directory} do
+      {base_url, requests} = start_server(%{"/thai.txt" => "all the words"})
+      destination = Path.join(directory, "thai.txt")
+
+      for contents <- ["all the", "", "words of an older release"] do
+        File.write!(destination, contents)
+
+        capture_log(fn ->
+          assert Dictionaries.fetch([file(base_url, destination, "all the words")]) == []
+        end)
+
+        assert File.read!(destination) == "all the words"
+      end
+
+      assert length(requests.()) == 3
+    end
+
+    test "names every file it could not fetch and keeps the rest", %{tmp_dir: directory} do
+      {base_url, _requests} = start_server(%{"/lao.txt" => "lao", "/khmer.txt" => "wrong"})
+
+      [thai, lao, khmer] =
+        Enum.map(["thai.txt", "lao.txt", "khmer.txt"], &Path.join(directory, &1))
+
+      File.write!(khmer, "old")
+
+      files = [
+        file(base_url, thai, "thai"),
+        file(base_url, lao, "lao"),
+        file(base_url, khmer, "khmer")
+      ]
+
+      capture_log(fn ->
+        assert [{thai_url, 404}, {khmer_url, {:unexpected_sha256, _actual}}] =
+                 Dictionaries.fetch(files)
+
+        assert thai_url == base_url <> "/thai.txt"
+        assert khmer_url == base_url <> "/khmer.txt"
+      end)
+
+      assert File.read!(lao) == "lao"
+      assert File.read!(khmer) == "old"
+      refute File.exists?(thai)
+    end
+
+    test "returns a write failure and leaves no temporary file", %{tmp_dir: directory} do
+      {base_url, _requests} = start_server(%{"/thai.txt" => "thai"})
+      destination = Path.join(directory, "thai.txt")
+      # A directory in the way of the file makes the rename fail.
+      File.mkdir_p!(Path.join(destination, "occupied"))
+
+      capture_log(fn ->
+        assert [{_url, {:write, ^destination, _reason}}] =
+                 Dictionaries.fetch([file(base_url, destination, "thai")])
+      end)
+
+      assert File.ls!(directory) == ["thai.txt"]
+    end
+  end
+
   test "a failed download stops the task with every failure named" do
     assert Dictionaries.report_failures([]) == :ok
 
@@ -120,5 +213,42 @@ defmodule Unicode.String.DownloadDictionariesTest do
     assert error.message =~ "Could not download 2 of the unicode_string dictionaries"
     assert error.message =~ "thaidict.txt: :econnrefused"
     assert error.message =~ "cjdict.txt: 404"
+  end
+
+  defp file(base_url, destination, contents) do
+    hash = :crypto.hash(:sha256, contents)
+
+    {base_url <> "/" <> Path.basename(destination), destination,
+     Base.encode16(hash, case: :lower)}
+  end
+
+  # A server on the loopback interface that answers the paths in `bodies`, and
+  # a function returning the paths requested of it so far, in order.
+  defp start_server(bodies) do
+    Application.ensure_all_started(:inets)
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(listener)
+    requested = start_supervised!({Agent, fn -> [] end})
+    start_supervised!({Task, fn -> serve(listener, bodies, requested) end})
+
+    {"http://127.0.0.1:#{port}", fn -> Enum.reverse(Agent.get(requested, & &1)) end}
+  end
+
+  defp serve(listener, bodies, requested) do
+    {:ok, socket} = :gen_tcp.accept(listener)
+    {:ok, request} = :gen_tcp.recv(socket, 0)
+    ["GET", path | _rest] = String.split(request, " ")
+    Agent.update(requested, &[path | &1])
+    :ok = :gen_tcp.send(socket, response(bodies[path]))
+    :gen_tcp.close(socket)
+    serve(listener, bodies, requested)
+  end
+
+  defp response(nil) do
+    "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+  end
+
+  defp response(body) do
+    "HTTP/1.1 200 OK\r\ncontent-length: #{byte_size(body)}\r\nconnection: close\r\n\r\n#{body}"
   end
 end

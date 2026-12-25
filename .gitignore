@@ -32,3 +32,6 @@ priv/*.so
 
 # Session context for Claude
 CLAUDE.local.md
+
+# Directories made by ExUnit :tmp_dir
+/tmp

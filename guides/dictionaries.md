@@ -41,7 +41,7 @@ Run the task from your project's root:
 mix unicode.string.download.dictionaries
 ```
 
-It fetches the five files from the ICU repository on GitHub at a pinned ICU release, so every download gives the same files and needs network access. It can run straight after `mix deps.get`, since it compiles the dependencies it needs. If any file cannot be downloaded it exits with a non-zero status naming each one, so a build step stops rather than carrying on without them. `mix help unicode.string.download.dictionaries` lists the environment variables for timeouts, proxies and certificate checks. Each dictionary is parsed the first time it is used and kept in `:persistent_term`:
+It fetches the five files from the ICU repository on GitHub at a pinned ICU release, so every download gives the same files. A file that is already there and matches that release, checked by its SHA-256 hash, is not fetched again, so running the task when all five are in place needs no network access. A file that is missing, incomplete or from another release is fetched. It can run straight after `mix deps.get`, since it compiles the dependencies it needs. If any file cannot be downloaded it exits with a non-zero status naming each one, so a build step stops rather than carrying on without them. `mix help unicode.string.download.dictionaries` lists the environment variables for timeouts, proxies and certificate checks. Each dictionary is parsed the first time it is used and kept in `:persistent_term`:
 
 | Dictionary | Memory Mb |
 |---|---|
@@ -75,4 +75,4 @@ RUN mix deps.get --only $MIX_ENV
 RUN mix unicode.string.download.dictionaries
 ```
 
-A CI cache of `deps` keeps the files between runs, but a cache miss or a version change empties the directory again, so keep the step in place rather than relying on the cache.
+A CI cache of `deps` keeps the files between runs, but a cache miss or a version change empties the directory again, so keep the step in place rather than relying on the cache. The step makes no network request when the cache has the files.
