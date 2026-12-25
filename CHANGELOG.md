@@ -1,5 +1,13 @@
 # Changelog
 
+## Unicode String v2.5.0
+
+This is the changelog for Unicode String v2.5.0, not yet released.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
+
+### Enhancements
+
+* `Unicode.String.display_width/2` returns the number of terminal columns a string takes, measured by grapheme cluster. The `:ambiguous` option sets characters of ambiguous East Asian Width to `:narrow` (the default) or `:wide`.
+
 ## Unicode String v2.4.5
 
 This is the changelog for Unicode String v2.4.5 released on December 25th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)

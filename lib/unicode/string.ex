@@ -15,6 +15,8 @@ defmodule Unicode.String do
   * The [Unicode Line Breaking](https://www.unicode.org/reports/tr14/) algorithm to determine
     line break placement to support word-wrapping.
 
+  It also measures the terminal columns a string takes, with `display_width/2`.
+
   A binary that is not valid UTF-8 is passed through rather than raising, as
   Elixir's `String` module passes it through: segmentation returns each invalid
   byte as a segment of its own, and casing and folding leave it unchanged.
@@ -25,6 +27,7 @@ defmodule Unicode.String do
   alias Unicode.String.Break
   alias Unicode.String.Case
   alias Unicode.String.Dictionary
+  alias Unicode.String.DisplayWidth
   alias Unicode.String.Nif
   alias Unicode.String.Segment
 
@@ -44,6 +47,8 @@ defmodule Unicode.String do
           | {:break, break_type}
           | {:suppressions, boolean}
           | {:trim, boolean}
+
+  @type display_width_option :: {:ambiguous, :narrow | :wide}
 
   @type break_or_no_break :: :break | :no_break
 
@@ -580,6 +585,96 @@ defmodule Unicode.String do
 
   defp alphanumeric_character?(_invalid_byte) do
     false
+  end
+
+  @doc """
+  Returns the number of columns a string takes in a terminal, or in any other
+  display with a fixed-width grid.
+
+  The width of a string is the sum of the widths of its graphemes, as
+  `split/2` with `break: :grapheme` returns them. A string can therefore be cut
+  between graphemes, its pieces measured separately and the widths added.
+
+  ### Arguments
+
+  * `string` is any `t:String.t/0`.
+
+  * `options` is a keyword list of
+    options.
+
+  ### Options
+
+  * `:ambiguous` is the width of a character whose
+    [East Asian Width](https://www.unicode.org/reports/tr11/) is ambiguous,
+    such as `§`, `α` or `─`. It is `:narrow` for one column or `:wide` for two,
+    as in a legacy East Asian terminal. The default, also used for any other
+    value, is `:narrow`.
+
+  ### Returns
+
+  * The width as a non-negative integer.
+
+  ### Widths
+
+  A character is one column wide unless it is listed here.
+
+  * Two columns: a character whose East Asian Width is wide or fullwidth, which
+    includes ideographs, kana, Hangul syllables and most emoji.
+
+  * Two columns for the whole sequence: an emoji with a skin tone, emoji joined
+    by a zero-width joiner, a keycap, and any emoji followed by U+FE0F. An emoji
+    that is shown as text by default, such as `❤`, is one column without U+FE0F.
+
+  * Two columns for a flag, which is a pair of regional indicators. One
+    regional indicator alone is one column.
+
+  * Two columns for a Hangul syllable written with conjoining jamo. The vowels
+    and trailing consonants add nothing, even without a leading consonant.
+
+  * No columns: a combining mark, whether or not it follows a base character.
+    This includes the spacing marks of Indic scripts, as in the `wcwidth`
+    library. Each consonant of an Indic conjunct is counted.
+
+  * No columns: zero-width and other format characters, the soft hyphen, the
+    line and paragraph separators, and control characters including tab and
+    newline. Expand tabs, and split at newlines, before measuring.
+
+  * One column for each byte that is not valid UTF-8, or two with
+    `ambiguous: :wide`, as for the U+FFFD that is shown in its place.
+
+  With `ambiguous: :wide` a precomposed letter such as `é` can be wider than its
+  decomposed form, since only the first is ambiguous. Normalize to one form with
+  `String.normalize/2` if that matters.
+
+  U+FE0E, which asks for the text form of an emoji, does not change its width.
+  Terminals differ on many of these sequences, and escape sequences such as ANSI
+  colors are measured as the text they contain, so remove them first.
+
+  ### Examples
+
+      iex> Unicode.String.display_width("hello")
+      5
+
+      iex> Unicode.String.display_width("日本語")
+      6
+
+      iex> Unicode.String.display_width("👨‍👩‍👧")
+      2
+
+      iex> Unicode.String.display_width("±1", ambiguous: :wide)
+      3
+
+  """
+  @doc since: "2.5.0"
+  @spec display_width(string :: String.t(), options :: list(display_width_option())) ::
+          non_neg_integer()
+
+  def display_width(string, options \\ []) when is_binary(string) do
+    if options[:ambiguous] == :wide do
+      DisplayWidth.width(string, 2)
+    else
+      DisplayWidth.width(string, 1)
+    end
   end
 
   @doc """

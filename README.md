@@ -5,7 +5,7 @@
 [![Hex.pm](https://img.shields.io/hexpm/dw/unicode_string.svg?)](https://hex.pm/packages/unicode_string)
 [![Hex.pm](https://img.shields.io/hexpm/l/unicode_string.svg)](https://hex.pm/packages/unicode_string)
 
-Locale-aware string algorithms from the Unicode standard: case folding, case mapping, and grapheme, word, sentence and line segmentation.
+Locale-aware string algorithms from the Unicode standard: case folding, case mapping, grapheme, word, sentence and line segmentation, and display width.
 
 ## Features
 
@@ -16,6 +16,8 @@ Locale-aware string algorithms from the Unicode standard: case folding, case map
 * **Segmentation** — grapheme cluster, word and sentence breaking with `Unicode.String.split/2`, `Unicode.String.next/2` and `Unicode.String.stream/2`, generated from the [Unicode Segmentation](https://unicode.org/reports/tr29/) state machines and tailored per locale from CLDR.
 
 * **Line breaking** — where a line may be wrapped, following the [Unicode Line Breaking](https://www.unicode.org/reports/tr14/) algorithm.
+
+* **Display width** — the number of terminal columns a string takes, with `Unicode.String.display_width/2`, counting wide characters, combining marks and emoji sequences.
 
 * **Dictionary word breaking** — Chinese, Japanese, Thai, Lao, Khmer and Burmese, using the CLDR dictionaries.
 
@@ -32,7 +34,7 @@ The package can be installed by adding `:unicode_string` to your list of depende
 ```elixir
 def deps do
   [
-    {:unicode_string, "~> 2.4"}
+    {:unicode_string, "~> 2.5"}
   ]
 end
 ```
@@ -258,6 +260,25 @@ iex> Enum.map Unicode.String.stream("this is a list of words", trim: true),
 ]
 ```
 
+## Display width
+
+`Unicode.String.display_width/2` returns the number of columns a string takes in a terminal. It measures grapheme clusters, so an emoji sequence, a flag or an accented letter is counted as it is drawn. Its documentation lists the width of each kind of character.
+
+```elixir
+iex> Unicode.String.display_width("日本語")
+6
+
+iex> Unicode.String.display_width("👨‍👩‍👧")
+2
+```
+
+A character whose [East Asian Width](https://www.unicode.org/reports/tr11/) is ambiguous is one column by default, and two with `ambiguous: :wide`.
+
+```elixir
+iex> Unicode.String.display_width("§ 1", ambiguous: :wide)
+4
+```
+
 ## References
 
 * Unicode maintains a [break testing utility](https://util.unicode.org/UnicodeJsps/breaks.jsp).
@@ -284,5 +305,5 @@ The full API documentation is on [HexDocs](https://hexdocs.pm/unicode_string).
 
 ## License
 
-Unicode String is released under the Apache License 2.0, and redistributes Unicode data under the Unicode License v3. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.4.5/LICENSE.md).
+Unicode String is released under the Apache License 2.0, and redistributes Unicode data under the Unicode License v3. See [LICENSE.md](https://github.com/elixir-unicode/unicode_string/blob/v2.5.0/LICENSE.md).
 

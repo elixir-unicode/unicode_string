@@ -1,7 +1,7 @@
 defmodule Unicode.String.MixProject do
   use Mix.Project
 
-  @version "2.4.5"
+  @version "2.5.0"
 
   def project do
     [
@@ -55,8 +55,8 @@ defmodule Unicode.String.MixProject do
   defp description do
     """
     Unicode locale-aware case folding, case mapping (upcase, downcase and titlecase)
-    case-insensitive equality as well as word, line, grapheme and sentence
-    breaking and streaming.
+    case-insensitive equality, word, line, grapheme and sentence breaking and
+    streaming, and the display width of a string in terminal columns.
     """
   end
 
@@ -209,6 +209,7 @@ defmodule Unicode.String.MixProject do
         Unicode.String.Break.Word
       ],
       Internals: [
+        Unicode.String.DisplayWidth,
         Unicode.String.ExtendedPictographic,
         Unicode.String.Validity
       ],
