@@ -2,7 +2,7 @@
 
 ## Unicode String v2.4.5
 
-This is the changelog for Unicode String v2.4.5, not yet released.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
+This is the changelog for Unicode String v2.4.5 released on December 25th, 2026.  For older changelogs please consult the release tag on [GitHub](https://github.com/elixir-unicode/unicode_string/tags)
 
 ### Bug Fixes
 
