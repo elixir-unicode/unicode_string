@@ -9,7 +9,7 @@ Elixir's own `String` module covers the common cases well. This library exists f
 ```elixir
 def deps do
   [
-    {:unicode_string, "~> 2.4.3"}
+    {:unicode_string, "~> 2.5"}
   ]
 end
 ```
